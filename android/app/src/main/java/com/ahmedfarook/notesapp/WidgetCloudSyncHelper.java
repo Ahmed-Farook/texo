@@ -154,7 +154,7 @@ public final class WidgetCloudSyncHelper {
         for (String id : ids) {
             arr.put(id);
         }
-        prefs.edit().putString(KEY_CLOUD_DIRTY_NOTES, arr.toString()).commit();
+        prefs.edit().putString(KEY_CLOUD_DIRTY_NOTES, arr.toString()).apply();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -298,6 +298,7 @@ public final class WidgetCloudSyncHelper {
             // Newest first for checklists the widget hasn't seen yet
             java.util.Collections.sort(liveOrdered, (a, b) -> Long.compare(b.updatedAt, a.updatedAt));
 
+            boolean changed;
             synchronized (WidgetTaskOps.LOCK) {
                 JSONArray ops = WidgetTaskOps.readOps(prefs);
                 JSONArray current = new JSONArray(prefs.getString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, "[]"));
@@ -322,6 +323,7 @@ public final class WidgetCloudSyncHelper {
                     if (!placed.contains(rc.id)) next.put(snapshotFromRemote(rc, ops));
                 }
 
+                changed = !next.toString().equals(current.toString());
                 SharedPreferences.Editor editor = prefs.edit();
                 editor.putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString());
 
@@ -334,10 +336,10 @@ public final class WidgetCloudSyncHelper {
                             snapshotFromRemote(single, ops).optJSONArray("items").toString());
                 }
                 editor.putLong(KEY_CLOUD_LAST_PULL_AT, System.currentTimeMillis());
-                editor.commit();
+                editor.apply();
             }
 
-            WidgetTaskOps.notifyAllTodoWidgets(context);
+            if (changed) WidgetTaskOps.notifyAllTodoWidgets(context);
         } catch (Exception e) {
             Log.w(TAG, "Failed pulling checklists for widget", e);
         }

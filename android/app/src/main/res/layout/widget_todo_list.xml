@@ -55,7 +55,7 @@
                 android:layout_height="wrap_content"
                 android:text="To-Do List"
                 android:textColor="#1C2B36"
-                android:textSize="16sp"
+                android:textSize="18sp"
                 android:textStyle="bold"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -64,25 +64,25 @@
         <!-- Switch checklist button (matches Google Tasks list switcher) -->
         <ImageView
             android:id="@+id/widget_todo_btn_switch"
-            android:layout_width="30dp"
-            android:layout_height="30dp"
-            android:layout_marginEnd="6dp"
-            android:padding="5dp"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="8dp"
+            android:padding="7dp"
             android:src="@drawable/ic_widget_switch_list"
             android:contentDescription="Switch Checklist" />
 
         <!-- Quick Add (+) Button -->
         <LinearLayout
             android:id="@+id/widget_todo_btn_add"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:background="@drawable/widget_circle_button"
             android:gravity="center"
             android:contentDescription="Add Task">
 
             <ImageView
-                android:layout_width="18dp"
-                android:layout_height="18dp"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
                 android:src="@drawable/ic_widget_add"
                 android:contentDescription="Add" />
         </LinearLayout>
@@ -105,7 +105,7 @@
         android:layout_weight="1"
         android:text="No tasks yet.\nTap + to add a task."
         android:textColor="#5A6E82"
-        android:textSize="12.5sp"
+        android:textSize="14sp"
         android:paddingTop="12dp"
         android:paddingBottom="12dp"
         android:gravity="center"

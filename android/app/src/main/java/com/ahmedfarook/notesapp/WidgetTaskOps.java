@@ -175,7 +175,7 @@ public final class WidgetTaskOps {
             if (op == null) continue;
             if (!opIds.contains(op.optString("opId", ""))) kept.put(op);
         }
-        prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, kept.toString()).commit();
+        prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, kept.toString()).apply();
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -265,15 +265,28 @@ public final class WidgetTaskOps {
                 JSONArray ops = readOps(prefs);
                 ops.put(op);
                 editor.putString(TodoWidget.KEY_PENDING_WIDGET_OPS, ops.toString());
-                editor.commit();
+                // apply(): updates in memory instantly (all readers in this process see it) and
+                // writes to disk in the background, so the tap isn't blocked on disk I/O
+                editor.apply();
             } catch (Exception e) {
                 e.printStackTrace();
                 return "";
             }
         }
 
-        notifyAllTodoWidgets(context);
+        // Only refresh the list rows (fast) — no full widget rebuild on every tap
+        notifyTodoListsChanged(context);
         return resolvedId;
+    }
+
+    public static void notifyTodoListsChanged(Context context) {
+        try {
+            AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+            int[] ids = mgr.getAppWidgetIds(new ComponentName(context, TodoWidget.class));
+            if (ids != null && ids.length > 0) {
+                mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_todo_listview);
+            }
+        } catch (Exception ignored) {}
     }
 
     public static void notifyAllTodoWidgets(Context context) {

@@ -237,7 +237,7 @@ public class NotesWidgetPlugin extends Plugin {
                     obj.put("items", items != null ? items : new JSONArray());
                     next.put(obj);
                 }
-                prefs.edit().putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString()).commit();
+                prefs.edit().putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString()).apply();
             }
 
             AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
@@ -295,7 +295,7 @@ public class NotesWidgetPlugin extends Plugin {
                 for (int i = 0; i < ops.length(); i++) {
                     retArray.put(ops.get(i));
                 }
-                prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]").commit();
+                prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]").apply();
             }
 
             JSObject result = new JSObject();
