@@ -2,6 +2,8 @@ import { Capacitor } from '@capacitor/core';
 import { Note } from '../types/note';
 import { isChecklistNote } from './storage';
 import { exportKeyToString } from './crypto';
+import { parseChecklist, taskNodesWithIds, stampTaskIds, newTaskId } from './checklistHtml';
+import { serverNow } from './clock';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
 
 export type WidgetBgPreset =
@@ -163,6 +165,7 @@ export async function getRefreshedCloudSessionFromAndroid(): Promise<{
 }
 
 export interface WidgetTodoItem {
+  id: string;
   text: string;
   checked: boolean;
 }
@@ -184,51 +187,19 @@ export function setWidgetPinnedNoteId(noteId: string | null): void {
 }
 
 /**
- * Extracts task list checklist items from a Note's HTML content.
+ * Extracts task list checklist items (with their stable ids) from a Note's HTML content.
  */
 export function extractChecklistFromHtml(html: string): WidgetTodoItem[] {
   if (!html) return [];
-  const items: WidgetTodoItem[] = [];
-
-  try {
-    if (typeof document !== 'undefined') {
+  if (typeof document !== 'undefined' && typeof DOMParser !== 'undefined') {
+    try {
       const doc = new DOMParser().parseFromString(html, 'text/html');
-      const taskNodes = doc.querySelectorAll('li[data-type="taskItem"], li:has(input[type="checkbox"])');
-
-      taskNodes.forEach((node) => {
-        const checkbox = node.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-        const isChecked = node.getAttribute('data-checked') === 'true' || Boolean(checkbox?.checked);
-
-        // Clone node and remove checkbox element to get pure text content
-        const clone = node.cloneNode(true) as HTMLElement;
-        const cb = clone.querySelector('input[type="checkbox"]');
-        if (cb) cb.remove();
-
-        const text = (clone.textContent || '').trim();
-        if (text) {
-          items.push({
-            text,
-            checked: isChecked,
-          });
-        }
-      });
-    }
-  } catch (_) {}
-
-  // Fallback regex parser if DOMParser is unavailable or finds none
-  if (items.length === 0) {
-    const taskRegex = /<li[^>]*data-type=["']taskItem["'][^>]*data-checked=["'](true|false)["'][^>]*>([\s\S]*?)<\/li>/gi;
-    let match: RegExpExecArray | null;
-    while ((match = taskRegex.exec(html)) !== null) {
-      const isChecked = match[1].toLowerCase() === 'true';
-      const cleanText = match[2].replace(/<[^>]*>/g, '').trim();
-      if (cleanText) {
-        items.push({ text: cleanText, checked: isChecked });
-      }
-    }
+      return taskNodesWithIds(doc, 'li[data-type="taskItem"], li:has(input[type="checkbox"])').map(
+        ({ id, text, checked }) => ({ id, text, checked })
+      );
+    } catch (_) {}
   }
-
-  return items;
+  return parseChecklist(html).tasks;
 }
 
 /**
@@ -275,38 +246,36 @@ function computeChecklistPreview(html: string): string {
   return `${done}/${items.length} completed`;
 }
 
-function taskNodeText(node: Element): string {
-  const clone = node.cloneNode(true) as HTMLElement;
-  clone.querySelectorAll('input, label').forEach((el) => el.remove());
-  return (clone.textContent || '').trim();
-}
-
 /**
- * Finds the task a widget op refers to — by its TEXT, using the widget's row index only as a
- * tie-breaker. Never falls back to position alone: positions drift whenever the checklist is
- * edited elsewhere, and replaying a position on a different version toggles the wrong task.
+ * Finds the task a widget op refers to: by its stable id first, then by TEXT (row index only as a
+ * tie-breaker). Never by position alone — positions drift whenever the checklist is edited elsewhere.
+ * All task ids are stamped into the document so edits keep them.
  */
 function findTaskNode(
   doc: Document,
+  itemId: string | undefined,
   itemText: string,
   hintIndex: number | undefined,
   preferChecked?: boolean
 ): Element | null {
+  const infos = taskNodesWithIds(doc);
+  stampTaskIds(infos);
+  if (itemId) {
+    const byId = infos.find((i) => i.id === itemId);
+    if (byId) return byId.node;
+  }
   const target = (itemText || '').trim();
   if (!target) return null;
-  const nodes = Array.from(doc.querySelectorAll('li[data-type="taskItem"]')).filter(
-    (n) => taskNodeText(n).length > 0
-  );
-  if (typeof hintIndex === 'number' && nodes[hintIndex] && taskNodeText(nodes[hintIndex]) === target) {
-    return nodes[hintIndex];
+  if (typeof hintIndex === 'number' && infos[hintIndex] && infos[hintIndex].text === target) {
+    return infos[hintIndex].node;
   }
-  const matches = nodes.filter((n) => taskNodeText(n) === target);
+  const matches = infos.filter((i) => i.text === target);
   if (matches.length === 0) return null;
   if (preferChecked !== undefined) {
-    const preferred = matches.find((n) => (n.getAttribute('data-checked') === 'true') === preferChecked);
-    if (preferred) return preferred;
+    const preferred = matches.find((i) => i.checked === preferChecked);
+    if (preferred) return preferred.node;
   }
-  return matches[0];
+  return matches[0].node;
 }
 
 /**
@@ -316,6 +285,7 @@ function findTaskNode(
  */
 export function toggleTaskItemInHtml(
   html: string,
+  itemId: string | undefined,
   itemText: string,
   hintIndex: number | undefined,
   checked: boolean
@@ -323,7 +293,7 @@ export function toggleTaskItemInHtml(
   if (!html || typeof document === 'undefined') return html;
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const target = findTaskNode(doc, itemText, hintIndex, !checked);
+    const target = findTaskNode(doc, itemId, itemText, hintIndex, !checked);
     if (!target) return html;
     if ((target.getAttribute('data-checked') === 'true') === checked) return html; // already applied
 
@@ -350,11 +320,16 @@ export function toggleTaskItemInHtml(
 }
 
 /** Deletes a task (found by text). */
-export function deleteTaskItemInHtml(html: string, itemText: string, hintIndex?: number): string {
+export function deleteTaskItemInHtml(
+  html: string,
+  itemId: string | undefined,
+  itemText: string,
+  hintIndex?: number
+): string {
   if (!html || typeof document === 'undefined') return html;
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const target = findTaskNode(doc, itemText, hintIndex);
+    const target = findTaskNode(doc, itemId, itemText, hintIndex);
     if (!target) return html;
     target.remove();
     return doc.body.innerHTML;
@@ -364,12 +339,18 @@ export function deleteTaskItemInHtml(html: string, itemText: string, hintIndex?:
 }
 
 /** Replaces a task's text (found by its previous text). */
-export function editTaskItemInHtml(html: string, itemText: string, hintIndex: number | undefined, newText: string): string {
+export function editTaskItemInHtml(
+  html: string,
+  itemId: string | undefined,
+  itemText: string,
+  hintIndex: number | undefined,
+  newText: string
+): string {
   const clean = (newText || '').replace(/[\r\n]+/g, ' ').trim();
   if (!html || !clean || typeof document === 'undefined') return html;
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html');
-    const target = findTaskNode(doc, itemText, hintIndex);
+    const target = findTaskNode(doc, itemId, itemText, hintIndex);
     if (!target) return html;
     const content = target.querySelector(':scope > div') || target;
     content.innerHTML = `<p>${escapeHtmlText(clean)}</p>`;
@@ -382,7 +363,7 @@ export function editTaskItemInHtml(html: string, itemText: string, hintIndex: nu
 /**
  * Inserts a new unchecked taskItem at the top of the checklist.
  */
-export function addTaskItemToHtml(html: string, text: string): string {
+export function addTaskItemToHtml(html: string, text: string, id: string = newTaskId()): string {
   const cleanText = text.trim();
   if (!cleanText) return html;
   try {
@@ -399,9 +380,11 @@ export function addTaskItemToHtml(html: string, text: string): string {
         }
       });
 
+      stampTaskIds(taskNodesWithIds(doc));
       const li = doc.createElement('li');
       li.setAttribute('data-type', 'taskItem');
       li.setAttribute('data-checked', 'false');
+      li.setAttribute('data-id', id);
       li.innerHTML = `<label><input type="checkbox"><span></span></label><div><p>${escapeHtmlText(cleanText)}</p></div>`;
 
       list.insertBefore(li, list.firstChild);
@@ -410,7 +393,7 @@ export function addTaskItemToHtml(html: string, text: string): string {
     }
   } catch (_) {}
 
-  const taskHtml = `<li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>${escapeHtmlText(cleanText)}</p></div></li>`;
+  const taskHtml = `<li data-type="taskItem" data-checked="false" data-id="${escapeHtmlText(id)}"><label><input type="checkbox"><span></span></label><div><p>${escapeHtmlText(cleanText)}</p></div></li>`;
   if (html && /<ul[^>]*data-type="taskList"[^>]*>/.test(html)) {
     return html.replace(/(<ul[^>]*data-type="taskList"[^>]*>)/, `$1${taskHtml}`);
   }
@@ -528,7 +511,7 @@ export async function syncNoteToAndroidWidget(notes: Note[], activeNoteId: strin
           .map((l) => l.trim())
           .filter(Boolean)
           .slice(0, 6)
-          .map((text) => ({ text, checked: false }));
+          .map((text, i) => ({ id: `line-${i}`, text, checked: false }));
 
   try {
     await widgetPlugin.updateWidgetData({
@@ -607,23 +590,24 @@ export async function syncPendingWidgetToggles(
       const ops = opsRes?.ops;
       if (Array.isArray(ops) && ops.length > 0) {
         for (const item of ops) {
-          const { op, noteId, itemIndex, itemText, checked, text } = item || {};
+          const { op, noteId, itemIndex, itemId, itemText, checked, text } = item || {};
+          const id = typeof itemId === 'string' && itemId ? itemId : undefined;
           const resolved = resolveWorkingContent(noteId || '');
           if (!resolved) continue;
           const hint = typeof itemIndex === 'number' ? itemIndex : undefined;
 
           let nextHtml = resolved.content;
           if (op === 'add' && typeof text === 'string' && text.trim()) {
-            nextHtml = addTaskItemToHtml(resolved.content, text);
+            nextHtml = addTaskItemToHtml(resolved.content, text, id);
           } else if (typeof itemText !== 'string' || !itemText.trim()) {
             // Legacy position-only op from an older widget build: unsafe to replay, skip it
             continue;
           } else if (op === 'toggle') {
-            nextHtml = toggleTaskItemInHtml(resolved.content, itemText, hint, Boolean(checked));
+            nextHtml = toggleTaskItemInHtml(resolved.content, id, itemText, hint, Boolean(checked));
           } else if (op === 'delete') {
-            nextHtml = deleteTaskItemInHtml(resolved.content, itemText, hint);
+            nextHtml = deleteTaskItemInHtml(resolved.content, id, itemText, hint);
           } else if (op === 'edit' && typeof text === 'string') {
-            nextHtml = editTaskItemInHtml(resolved.content, itemText, hint, text);
+            nextHtml = editTaskItemInHtml(resolved.content, id, itemText, hint, text);
           }
           modifiedHtmlMap.set(resolved.id, nextHtml);
         }
@@ -654,7 +638,7 @@ export async function syncPendingWidgetToggles(
         updateNote(id, {
           content: finalHtml,
           plainTextPreview: computeChecklistPreview(finalHtml),
-          updatedAt: Math.max(Date.now(), (original.updatedAt || 0) + 1),
+          updatedAt: Math.max(serverNow(), (original.updatedAt || 0) + 1),
         });
       }
     }

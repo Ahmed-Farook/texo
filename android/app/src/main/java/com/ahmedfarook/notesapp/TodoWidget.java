@@ -51,18 +51,19 @@ public class TodoWidget extends AppWidgetProvider {
             int itemIndex = intent.getIntExtra("item_index", -1);
             String noteId = intent.getStringExtra("note_id");
             String itemText = intent.getStringExtra("item_text");
+            String itemId = intent.getStringExtra("item_id");
             String widgetAction = intent.getStringExtra("widget_action");
             int appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
 
             if (itemIndex < 0) return;
 
             if ("edit".equals(widgetAction)) {
-                openEditSheet(context, noteId, itemIndex, itemText, appWidgetId);
+                openEditSheet(context, noteId, itemIndex, itemId, itemText, appWidgetId);
                 return;
             }
 
             String opType = "delete".equals(widgetAction) ? "delete" : "toggle";
-            String resolvedId = WidgetTaskOps.applyLocalAndRecord(context, noteId, opType, itemIndex, itemText, null);
+            String resolvedId = WidgetTaskOps.applyLocalAndRecord(context, noteId, opType, itemIndex, itemId, itemText, null);
             if (resolvedId != null && !resolvedId.isEmpty()) {
                 PendingResult pendingResult = goAsync();
                 WidgetCloudSyncHelper.enqueueCloudSyncAsync(context, resolvedId, pendingResult);
@@ -75,7 +76,7 @@ public class TodoWidget extends AppWidgetProvider {
     }
 
     /** Opens the task edit sheet over the home screen, pre-filled with the tapped task. */
-    private void openEditSheet(Context context, String noteId, int itemIndex, String itemText, int appWidgetId) {
+    private void openEditSheet(Context context, String noteId, int itemIndex, String itemId, String itemText, int appWidgetId) {
         String title = "To-Do List";
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
@@ -96,6 +97,7 @@ public class TodoWidget extends AppWidgetProvider {
         editIntent.putExtra("note_title", title);
         editIntent.putExtra("item_index", itemIndex);
         editIntent.putExtra("item_text", itemText != null ? itemText : "");
+        editIntent.putExtra("item_id", itemId != null ? itemId : "");
         editIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         try {
             context.startActivity(editIntent);

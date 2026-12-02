@@ -53,6 +53,22 @@ public final class WidgetCloudSyncHelper {
     public static final String KEY_CLOUD_DIRTY_NOTES = "cloud_dirty_note_ids";
     public static final String KEY_CLOUD_SESSION_REFRESHED = "cloud_session_refreshed";
     public static final String KEY_CLOUD_LAST_PULL_AT = "cloud_last_pull_at";
+    public static final String KEY_CLOUD_CLOCK_OFFSET = "cloud_clock_offset_ms";
+
+    /** Current time corrected by the measured offset to the server clock (see clock.ts in the app). */
+    public static long serverNow(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        return System.currentTimeMillis() + prefs.getLong(KEY_CLOUD_CLOCK_OFFSET, 0L);
+    }
+
+    /** Records the offset to the server clock from an HTTP Date header (1 s resolution). */
+    private static void recordServerDate(SharedPreferences prefs, long serverDateMs, long requestStart, long requestEnd) {
+        if (serverDateMs <= 0 || requestEnd - requestStart > 5000) return;
+        long offset = serverDateMs + 500 - (requestStart + requestEnd) / 2; // Date is truncated to the second
+        if (Math.abs(offset) > 7L * 24 * 3600 * 1000) return;
+        if (Math.abs(offset) < 1500) offset = 0; // within the header's precision
+        prefs.edit().putLong(KEY_CLOUD_CLOCK_OFFSET, offset).apply();
+    }
 
     /** Minimum gap between automatic (widget onUpdate) cloud pulls. */
     private static final long AUTO_PULL_MIN_INTERVAL_MS = 2 * 60 * 1000L;
@@ -78,16 +94,17 @@ public final class WidgetCloudSyncHelper {
             String e2eeKeyBase64
     ) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
             .putString(KEY_CLOUD_URL, supabaseUrl != null ? supabaseUrl : "")
             .putString(KEY_CLOUD_ANON_KEY, supabaseAnonKey != null ? supabaseAnonKey : "")
-            .putString(KEY_CLOUD_ACCESS_TOKEN, accessToken != null ? accessToken : "")
-            .putString(KEY_CLOUD_REFRESH_TOKEN, refreshToken != null ? refreshToken : "")
             .putLong(KEY_CLOUD_EXPIRES_AT, expiresAt)
             .putString(KEY_CLOUD_USER_ID, userId != null ? userId : "")
-            .putString(KEY_CLOUD_E2EE_KEY, e2eeKeyBase64 != null ? e2eeKeyBase64 : "")
-            .putBoolean(KEY_CLOUD_SESSION_REFRESHED, false)
-            .apply();
+            .putBoolean(KEY_CLOUD_SESSION_REFRESHED, false);
+        // Secrets are stored encrypted with a hardware-backed Android Keystore key
+        SecureStore.put(editor, KEY_CLOUD_ACCESS_TOKEN, accessToken);
+        SecureStore.put(editor, KEY_CLOUD_REFRESH_TOKEN, refreshToken);
+        SecureStore.put(editor, KEY_CLOUD_E2EE_KEY, e2eeKeyBase64);
+        editor.apply();
     }
 
     public static void clearCloudCredentials(Context context) {
@@ -203,9 +220,9 @@ public final class WidgetCloudSyncHelper {
             this.url = u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
             this.anonKey = prefs.getString(KEY_CLOUD_ANON_KEY, "");
             this.userId = prefs.getString(KEY_CLOUD_USER_ID, "");
-            this.e2eeKeyB64 = prefs.getString(KEY_CLOUD_E2EE_KEY, "");
-            this.accessToken = prefs.getString(KEY_CLOUD_ACCESS_TOKEN, "");
-            this.refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, "");
+            this.e2eeKeyB64 = SecureStore.get(prefs, KEY_CLOUD_E2EE_KEY);
+            this.accessToken = SecureStore.get(prefs, KEY_CLOUD_ACCESS_TOKEN);
+            this.refreshToken = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
         }
 
         boolean isConfigured() {
@@ -223,7 +240,8 @@ public final class WidgetCloudSyncHelper {
             String refreshed = refreshAuthToken(prefs, url, anonKey, refreshToken);
             if (refreshed == null || refreshed.isEmpty()) return false;
             accessToken = refreshed;
-            refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, refreshToken);
+            String stored = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
+            if (!stored.isEmpty()) refreshToken = stored;
             return true;
         }
 
@@ -233,6 +251,7 @@ public final class WidgetCloudSyncHelper {
             if ((r.status == 401 || r.status == 403) && refresh()) {
                 r = httpGet(url + pathAndQuery, anonKey, accessToken);
             }
+            recordServerDate(prefs, r.serverDate, r.start, r.end);
             return (r.status >= 200 && r.status < 300) ? r.body : null;
         }
 
@@ -419,7 +438,7 @@ public final class WidgetCloudSyncHelper {
                 }
 
                 JSONObject toPush;
-                long now = System.currentTimeMillis();
+                long now = serverNow(context);
                 if (remote != null) {
                     JSONArray merged = remote.items;
                     for (JSONObject op : noteOps) merged = WidgetTaskOps.applyOp(merged, op);
@@ -506,6 +525,7 @@ public final class WidgetCloudSyncHelper {
                 html = bundle.optString("html", "");
                 if (bundle.has("isChecklist")) flag = bundle.optBoolean("isChecklist", false);
                 rc.isLocked = bundle.optBoolean("isLocked", false);
+                if (bundle.optBoolean("purged", false)) rc.isTrash = true; // permanently deleted
             }
             rc.isChecklist = flag != null
                     ? flag
@@ -524,8 +544,10 @@ public final class WidgetCloudSyncHelper {
         }
     }
 
-    /** Mirrors extractChecklistFromHtml() in widgetSync.ts. */
-    private static JSONArray extractItems(String html) throws Exception {
+    private static final Pattern DATA_ID = Pattern.compile("data-id=\"([^\"]+)\"");
+
+    /** Mirrors parseChecklist() in checklistHtml.ts (ids from data-id, else derived from text). */
+    static JSONArray extractItems(String html) throws Exception {
         JSONArray items = new JSONArray();
         if (html == null) return items;
         Matcher m = TASK_LI.matcher(html);
@@ -535,10 +557,13 @@ public final class WidgetCloudSyncHelper {
             String text = decodeEntities(TAGS.matcher(m.group(2)).replaceAll("")).trim();
             if (text.isEmpty()) continue;
             JSONObject it = new JSONObject();
+            Matcher idm = DATA_ID.matcher(attrs);
+            if (idm.find()) it.put("id", decodeEntities(idm.group(1)));
             it.put("text", text);
             it.put("checked", attrs.contains("data-checked=\"true\""));
             items.put(it);
         }
+        WidgetTaskOps.ensureIds(items);
         return items;
     }
 
@@ -573,10 +598,14 @@ public final class WidgetCloudSyncHelper {
     private static final class HttpResult {
         int status;
         String body;
+        long serverDate;
+        long start;
+        long end;
     }
 
     private static HttpResult httpGet(String fullUrl, String anonKey, String accessToken) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+        long start = System.currentTimeMillis();
         try {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(8000);
@@ -586,6 +615,9 @@ public final class WidgetCloudSyncHelper {
             conn.setRequestProperty("Accept", "application/json");
             HttpResult r = new HttpResult();
             r.status = conn.getResponseCode();
+            r.serverDate = conn.getDate();
+            r.start = start;
+            r.end = System.currentTimeMillis();
             r.body = (r.status >= 200 && r.status < 300) ? readStream(conn.getInputStream()) : "";
             return r;
         } finally {
@@ -627,6 +659,7 @@ public final class WidgetCloudSyncHelper {
         if (title.trim().isEmpty()) title = "To-Do List";
         JSONArray items = noteObj.optJSONArray("items");
         if (items == null) items = new JSONArray();
+        WidgetTaskOps.ensureIds(items);
 
         StringBuilder activeLis = new StringBuilder();
         StringBuilder completedLis = new StringBuilder();
@@ -644,12 +677,16 @@ public final class WidgetCloudSyncHelper {
             if (checked) {
                 doneCount++;
                 completedLis
-                    .append("<li data-type=\"taskItem\" data-checked=\"true\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p>")
+                    .append("<li data-type=\"taskItem\" data-checked=\"true\" data-id=\"")
+                    .append(escapeHtml(item.optString("id", "")))
+                    .append("\"><label><input type=\"checkbox\" checked=\"checked\"><span></span></label><div><p>")
                     .append(escapeHtml(text))
                     .append("</p></div></li>");
             } else {
                 activeLis
-                    .append("<li data-type=\"taskItem\" data-checked=\"false\"><label><input type=\"checkbox\"><span></span></label><div><p>")
+                    .append("<li data-type=\"taskItem\" data-checked=\"false\" data-id=\"")
+                    .append(escapeHtml(item.optString("id", "")))
+                    .append("\"><label><input type=\"checkbox\"><span></span></label><div><p>")
                     .append(escapeHtml(text))
                     .append("</p></div></li>");
             }
@@ -732,7 +769,9 @@ public final class WidgetCloudSyncHelper {
 
     private static int postUpsertNote(String supabaseUrl, String anonKey, String accessToken, JSONObject payload) throws Exception {
         String baseUrl = supabaseUrl.endsWith("/") ? supabaseUrl.substring(0, supabaseUrl.length() - 1) : supabaseUrl;
-        URL url = new URL(baseUrl + "/rest/v1/notes?on_conflict=id");
+        // No explicit on_conflict: PostgREST uses the table's primary key, which is `id` before the
+        // sync-safety migration and (user_id, id) after it.
+        URL url = new URL(baseUrl + "/rest/v1/notes");
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         try {
             conn.setRequestMethod("POST");
@@ -787,9 +826,10 @@ public final class WidgetCloudSyncHelper {
                 long expiresIn = json.optLong("expires_in", 3600L);
                 long expiresAt = json.optLong("expires_at", (System.currentTimeMillis() / 1000L) + expiresIn);
                 if (!newAccess.isEmpty()) {
-                    prefs.edit()
-                        .putString(KEY_CLOUD_ACCESS_TOKEN, newAccess)
-                        .putString(KEY_CLOUD_REFRESH_TOKEN, newRefresh)
+                    SharedPreferences.Editor tokenEditor = prefs.edit();
+                    SecureStore.put(tokenEditor, KEY_CLOUD_ACCESS_TOKEN, newAccess);
+                    SecureStore.put(tokenEditor, KEY_CLOUD_REFRESH_TOKEN, newRefresh);
+                    tokenEditor
                         .putLong(KEY_CLOUD_EXPIRES_AT, expiresAt)
                         .putBoolean(KEY_CLOUD_SESSION_REFRESHED, true)
                         .apply();

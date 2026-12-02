@@ -31,6 +31,7 @@ public class QuickAddTaskActivity extends AppCompatActivity {
     private boolean isEditMode = false;
     private int editItemIndex = -1;
     private String editItemText = "";
+    private String editItemId = "";
     private String noteId = "";
     private String noteTitle = "To-Do List";
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
@@ -52,6 +53,8 @@ public class QuickAddTaskActivity extends AppCompatActivity {
         editItemIndex = getIntent().getIntExtra("item_index", -1);
         editItemText = getIntent().getStringExtra("item_text");
         if (editItemText == null) editItemText = "";
+        editItemId = getIntent().getStringExtra("item_id");
+        if (editItemId == null) editItemId = "";
 
         SharedPreferences prefs = getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
 
@@ -162,10 +165,10 @@ public class QuickAddTaskActivity extends AppCompatActivity {
                     finishWithoutAnimation();
                     return;
                 }
-                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "edit", editItemIndex, editItemText, text);
+                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "edit", editItemIndex, editItemId, editItemText, text);
             } else {
                 // New tasks are inserted at the top of the checklist
-                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "add", -1, null, text);
+                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "add", -1, null, null, text);
             }
 
             // Immediately sync this change to the cloud in background via TodoWidget receiver

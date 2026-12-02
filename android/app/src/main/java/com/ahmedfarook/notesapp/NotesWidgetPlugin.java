@@ -169,8 +169,8 @@ public class NotesWidgetPlugin extends Plugin {
             JSObject ret = new JSObject();
             ret.put("refreshed", refreshed);
             if (refreshed) {
-                ret.put("accessToken", prefs.getString(WidgetCloudSyncHelper.KEY_CLOUD_ACCESS_TOKEN, ""));
-                ret.put("refreshToken", prefs.getString(WidgetCloudSyncHelper.KEY_CLOUD_REFRESH_TOKEN, ""));
+                ret.put("accessToken", SecureStore.get(prefs, WidgetCloudSyncHelper.KEY_CLOUD_ACCESS_TOKEN));
+                ret.put("refreshToken", SecureStore.get(prefs, WidgetCloudSyncHelper.KEY_CLOUD_REFRESH_TOKEN));
                 prefs.edit().putBoolean(WidgetCloudSyncHelper.KEY_CLOUD_SESSION_REFRESHED, false).apply();
             }
             call.resolve(ret);

@@ -3,18 +3,19 @@
 
 -- 1. Create Folders Table
 create table if not exists public.folders (
-  id text primary key,
+  id text not null,
   name text not null,
   icon text,
   is_system boolean default false,
-  user_id uuid references auth.users(id) on delete cascade default auth.uid(),
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
   created_at timestamptz default now(),
-  updated_at bigint not null
+  updated_at bigint not null,
+  primary key (user_id, id)
 );
 
 -- 2. Create Notes Table
 create table if not exists public.notes (
-  id text primary key,
+  id text not null,
   title text default '',
   content text default '',
   plain_text_preview text default '',
@@ -23,8 +24,39 @@ create table if not exists public.notes (
   is_trash boolean default false,
   created_at bigint not null,
   updated_at bigint not null,
-  user_id uuid references auth.users(id) on delete cascade default auth.uid()
+  server_updated_at bigint,
+  user_id uuid not null references auth.users(id) on delete cascade default auth.uid(),
+  primary key (user_id, id)
 );
+
+-- Server-assigned change time (lets apps fetch only what changed, independent of device clocks)
+create or replace function public.set_server_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.server_updated_at := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+  return new;
+end;
+$$;
+
+drop trigger if exists notes_set_server_updated_at on public.notes;
+create trigger notes_set_server_updated_at
+  before insert or update on public.notes
+  for each row execute function public.set_server_updated_at();
+
+create index if not exists notes_user_server_updated_idx
+  on public.notes (user_id, server_updated_at);
+
+-- Server clock so apps can correct for wrong device clocks
+create or replace function public.server_time_ms()
+returns bigint
+language sql
+stable
+as $$
+  select (extract(epoch from clock_timestamp()) * 1000)::bigint;
+$$;
+grant execute on function public.server_time_ms() to anon, authenticated;
 
 -- 3. Enable Row Level Security (RLS)
 alter table public.folders enable row level security;

@@ -41,7 +41,20 @@ import {
   dbToFolder,
   DbNote,
   DbFolder,
+  resolveNotePair,
+  purgeNoteInCloud,
+  setCloudWriteListener,
 } from '../utils/supabaseSync';
+import { calibrateServerClock, serverNow } from '../utils/clock';
+import {
+  setSyncUser,
+  flushSyncBase,
+  getSyncWatermark,
+  setSyncWatermark,
+  recordPurgedNote,
+  forgetSyncBase,
+  getPurgedAt,
+} from '../utils/syncState';
 import {
   exportSingleNote,
   exportNotesAsZip,
@@ -173,6 +186,7 @@ export async function hashNotePassword(password: string, salt: string = ''): Pro
 const NotesContext = createContext<NotesContextType | undefined>(undefined);
 
 const WELCOME_NOTE_ID = 'note-welcome';
+const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [notes, setNotes] = useState<Note[]>(() => loadStoredNotes());
@@ -267,6 +281,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   const isSyncingRef = useRef(false);
   const lastSyncTimeRef = useRef<number>(0);
+  const lastFullSyncAtRef = useRef<number>(0);
 
   // Fast, reliable bidirectional cloud synchronization
   const syncPromiseRef = useRef<Promise<void> | null>(null);
@@ -281,72 +296,78 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     let resolveRun: () => void = () => {};
     syncPromiseRef.current = new Promise<void>((resolve) => { resolveRun = resolve; });
     if (showIndicator) setSyncStatus('syncing');
+    setSyncUser(user.id);
 
-    // Safety guarantee: never get stuck in syncing mode
+    // If a request hangs, don't keep showing "syncing" forever — but don't claim "synced" either
     const safetyTimer = setTimeout(() => {
-      setSyncStatus('synced');
-    }, 3500);
+      setSyncStatus('error');
+    }, 30000);
 
     try {
-      // Pass existing local notes & folders so unchanged items skip expensive Web Crypto decryptions
-      const [remoteNotes, remoteFolders] = await Promise.all([
-        fetchUserNotes(encryptionKeyRef.current, notesRef.current),
+      await calibrateServerClock();
+
+      // Full fetch on the first sync of a session and every 10 minutes; otherwise only notes the
+      // server says changed since our last sync (much cheaper for the 20-second heartbeat).
+      const watermark = getSyncWatermark();
+      const needFull =
+        !lastFullSyncAtRef.current || Date.now() - lastFullSyncAtRef.current > FULL_SYNC_INTERVAL_MS || !watermark;
+      const [fetched, remoteFolders] = await Promise.all([
+        fetchUserNotes(
+          encryptionKeyRef.current,
+          notesRef.current,
+          needFull ? undefined : Math.max(0, watermark - 2000)
+        ),
         fetchUserFolders(encryptionKeyRef.current, foldersRef.current),
       ]);
 
-      let effectiveRemoteNotes = remoteNotes;
       const isLegacySampleSet =
-        remoteNotes.length === 3 &&
-        remoteNotes.some((n) => n.id === 'note-roadmap') &&
-        remoteNotes.some((n) => n.id === 'note-weekend-ideas');
+        fetched.full &&
+        fetched.notes.length === 3 &&
+        fetched.notes.some((n) => n.id === 'note-roadmap') &&
+        fetched.notes.some((n) => n.id === 'note-weekend-ideas');
 
       if (isLegacySampleSet) {
         await Promise.all([
           deleteNoteFromCloud('note-roadmap'),
           deleteNoteFromCloud('note-weekend-ideas'),
         ]);
-        effectiveRemoteNotes = INITIAL_NOTES;
+        fetched.notes = INITIAL_NOTES;
       }
 
       let persistedLocalNotes = notesRef.current.filter((n) => !n.isDraft);
 
-      // The built-in "Welcome to texō" note uses a fixed id shared by every account, so it can never
-      // be uploaded (the global primary key belongs to whoever created it first). Left alone it stays
-      // stuck on just this device. Drop the untouched seed once we have the account's real notes; if the
-      // user actually edited it, give it a unique id so it syncs like any other note.
+      // The built-in "Welcome to texō" seed note has the same id on every device and account. Drop
+      // the untouched seed once the account's real notes have arrived; if the user actually edited
+      // it, give it a unique id so it syncs like any other note.
       const welcomeSeed = INITIAL_NOTES.find((n) => n.id === WELCOME_NOTE_ID);
       const localWelcome = persistedLocalNotes.find((n) => n.id === WELCOME_NOTE_ID);
-      if (localWelcome && !effectiveRemoteNotes.some((n) => n.id === WELCOME_NOTE_ID)) {
+      if (fetched.full && localWelcome && !fetched.notes.some((n) => n.id === WELCOME_NOTE_ID)) {
         const isUntouchedSeed =
           !!welcomeSeed &&
           localWelcome.content === welcomeSeed.content &&
           localWelcome.title === welcomeSeed.title;
         if (isUntouchedSeed || localWelcome.isTrash) {
-          if (effectiveRemoteNotes.length > 0 || localWelcome.isTrash) {
+          if (fetched.notes.length > 0 || localWelcome.isTrash) {
             persistedLocalNotes = persistedLocalNotes.filter((n) => n.id !== WELCOME_NOTE_ID);
             if (activeNoteIdRef.current === WELCOME_NOTE_ID) setActiveNoteIdState(null);
           }
         } else {
           const newId = `note-${Date.now()}-welcome`;
           persistedLocalNotes = persistedLocalNotes.map((n) =>
-            n.id === WELCOME_NOTE_ID ? { ...n, id: newId, updatedAt: Date.now() } : n
+            n.id === WELCOME_NOTE_ID ? { ...n, id: newId, updatedAt: serverNow() } : n
           );
           if (activeNoteIdRef.current === WELCOME_NOTE_ID) setActiveNoteIdState(newId);
         }
       }
 
-      const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(
-        persistedLocalNotes,
-        effectiveRemoteNotes
-      );
-      // Never try to upload the shared-id seed note (it is rejected by the server anyway)
+      const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(persistedLocalNotes, fetched);
+      // Never upload the untouched shared-id seed note
       const notesToUpload = mergedToUpload.filter((n) => n.id !== WELCOME_NOTE_ID);
       const { merged: mergedFolders, toUpload: foldersToUpload } = mergeFolders(
         foldersRef.current,
         remoteFolders
       );
 
-      clearTimeout(safetyTimer);
       const activeDraft = notesRef.current.find(
         (n) => n.isDraft && n.id === activeNoteIdRef.current && !mergedNotes.some((m) => m.id === n.id)
       );
@@ -355,23 +376,30 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       notesRef.current = nextNotes;
       setNotes(nextNotes);
       setFolders(mergedFolders);
-      setSyncStatus('synced');
       lastSyncTimeRef.current = Date.now();
+      if (fetched.full) lastFullSyncAtRef.current = Date.now();
+      if (fetched.maxServerTs > 0) setSyncWatermark(Math.max(watermark, fetched.maxServerTs));
+      flushSyncBase();
 
-      // Batch upload in single atomic HTTP requests to minimize network roundtrips
+      // Upload local changes; only report "synced" if they actually reached the cloud
+      let uploadsOk = true;
       if (notesToUpload.length > 0 || foldersToUpload.length > 0) {
-        await Promise.all([
+        const [notesOk, foldersOk] = await Promise.all([
           batchUpsertNotesToCloud(notesToUpload, user.id, encryptionKeyRef.current),
           batchUpsertFoldersToCloud(foldersToUpload, user.id, encryptionKeyRef.current),
         ]);
+        uploadsOk = notesOk && foldersOk;
+        flushSyncBase();
       }
+      clearTimeout(safetyTimer);
+      setSyncStatus(uploadsOk ? 'synced' : 'error');
     } catch (err) {
       clearTimeout(safetyTimer);
       console.warn('Sync error:', err);
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setSyncStatus('offline');
       } else {
-        setSyncStatus('synced');
+        setSyncStatus('error');
       }
     } finally {
       clearTimeout(safetyTimer);
@@ -379,6 +407,26 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       syncPromiseRef.current = null;
       resolveRun();
     }
+  }, [user, setSyncStatus]);
+
+  // Keep sync bookkeeping per account, and surface failed uploads in the sync status
+  useEffect(() => {
+    setSyncUser(user ? user.id : null);
+    if (!user) {
+      setCloudWriteListener(null);
+      return;
+    }
+    setCloudWriteListener((ok) => {
+      if (!ok) {
+        setSyncStatus(typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error');
+      }
+    });
+    const flush = () => flushSyncBase();
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      setCloudWriteListener(null);
+    };
   }, [user, setSyncStatus]);
 
   // Applies widget edits that haven't reached the cloud yet — always on top of the latest cloud data,
@@ -411,7 +459,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           changed = true;
           // Normal notes must go to 'default'; only pure checklist notes go to 'checklists'
           const isChecklist = isChecklistNote(n) && !hasRichNoteContent(n.content);
-          return { ...n, folderId: isChecklist ? 'checklists' : 'default', updatedAt: Date.now() };
+          return { ...n, folderId: isChecklist ? 'checklists' : 'default', updatedAt: serverNow() };
         }
         return n;
       });
@@ -433,36 +481,61 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         if (!isMounted) return;
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           try {
-            const remoteNote = await dbToNote(payload.new as DbNote, encryptionKeyRef.current);
+            const row = payload.new as DbNote;
+            const remoteNote = await dbToNote(row, encryptionKeyRef.current);
+            const st = Number(row.server_updated_at) || undefined;
+            const toUpload: Note[] = [];
             setNotes(prev => {
               const idx = prev.findIndex(n => n.id === remoteNote.id);
-              if (idx >= 0) {
+
+              // Permanently deleted on another device
+              if (remoteNote.isPurged) {
+                if (idx < 0) return prev;
                 const localNote = prev[idx];
-                // Safety guard: if local note has rich content, do NOT let remote turn it into a checklist or wipe content
-                if (hasRichNoteContent(localNote.content) && !hasRichNoteContent(remoteNote.content)) {
-                  return prev;
-                }
-                if (remoteNote.updatedAt >= localNote.updatedAt) {
-                  const copy = [...prev];
-                  const isRich = hasRichNoteContent(remoteNote.content);
-                  copy[idx] = {
-                    ...remoteNote,
-                    isChecklist: isRich ? false : remoteNote.isChecklist,
-                    folderId: (isRich && remoteNote.folderId === 'checklists') ? 'default' : remoteNote.folderId,
-                  };
-                  return copy;
-                }
+                if (localNote.updatedAt > remoteNote.updatedAt && !localNote.isDraft) return prev;
+                forgetSyncBase(remoteNote.id);
+                recordPurgedNote(remoteNote.id, remoteNote.updatedAt);
+                return prev.filter(n => n.id !== remoteNote.id);
+              }
+              // Deleted on this device; ignore an older copy
+              const purgedAt = getPurgedAt(remoteNote.id);
+              if (purgedAt && remoteNote.updatedAt <= purgedAt) return prev;
+
+              if (idx < 0) return [remoteNote, ...prev];
+              const localNote = prev[idx];
+              if (localNote.isDraft) return prev;
+              // Safety guard: if local note has rich content, do NOT let remote turn it into a checklist or wipe content
+              if (hasRichNoteContent(localNote.content) && !hasRichNoteContent(remoteNote.content)) {
                 return prev;
               }
-              return [remoteNote, ...prev];
+              const res = resolveNotePair(localNote, remoteNote, st);
+              const isRich = hasRichNoteContent(res.note.content);
+              const copy = [...prev];
+              copy[idx] = {
+                ...res.note,
+                isChecklist: isRich ? false : res.note.isChecklist,
+                folderId: (isRich && res.note.folderId === 'checklists') ? 'default' : res.note.folderId,
+              };
+              if (res.upload) toUpload.push(copy[idx]);
+              if (res.conflictCopy) {
+                copy.unshift(res.conflictCopy);
+                toUpload.push(res.conflictCopy);
+              }
+              return copy;
             });
-            setSyncStatus('synced');
+            // Push merged / conflict-copy results (outside the state updater)
+            setTimeout(() => {
+              if (toUpload.length > 0 && user) {
+                batchUpsertNotesToCloud(toUpload, user.id, encryptionKeyRef.current);
+              }
+            }, 0);
           } catch (e) {
             console.error('Error handling realtime note update:', e);
           }
         } else if (payload.eventType === 'DELETE') {
           const deletedId = (payload.old as any)?.id;
           if (deletedId) {
+            forgetSyncBase(deletedId);
             setNotes(prev => prev.filter(n => n.id !== deletedId));
           }
         }
@@ -618,14 +691,14 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   // Auto-purge notes in Recently Deleted older than 7 days
   useEffect(() => {
     const purgeExpiredTrash = () => {
-      const now = Date.now();
+      const now = serverNow();
       setNotes((prev) => {
         const expired = prev.filter(
           (n) => n.isTrash && now - (n.deletedAt ?? n.updatedAt) >= TRASH_RETENTION_MS
         );
         if (expired.length === 0) return prev;
         if (user) {
-          expired.forEach((n) => deleteNoteFromCloud(n.id));
+          expired.forEach((n) => purgeNoteInCloud(n.id, user.id, encryptionKeyRef.current, n.createdAt));
         }
         const expiredSet = new Set(expired.map((n) => n.id));
         return prev.filter((n) => !expiredSet.has(n.id));
@@ -802,8 +875,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       isDraft: true,
       isPinned: false,
       isTrash: false,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: serverNow(),
+      updatedAt: serverNow(),
     };
 
     // Switch folder if needed (e.g. launching Quick Note from Checklists or Trash) so filteredNotes includes newNote
@@ -838,7 +911,9 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             (updates.isTrash !== undefined && updates.isTrash !== note.isTrash) ||
             (updates.folderId !== undefined && updates.folderId !== note.folderId);
 
-          const newUpdatedAt = updates.updatedAt ?? (hasContentChanged ? Date.now() : note.updatedAt);
+          // Server-corrected clock, and always later than the version being edited
+          const newUpdatedAt =
+            updates.updatedAt ?? (hasContentChanged ? Math.max(serverNow(), note.updatedAt + 1) : note.updatedAt);
 
           // Content safety guard: If an update attempts to replace non-empty text with empty HTML / empty checklist,
           // preserve the previous content in previousContentBackup
@@ -890,8 +965,9 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             cloudSaveTimers.current[id] = setTimeout(async () => {
               try {
                 setSyncStatus('syncing');
-                await upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
-                setSyncStatus('synced');
+                const ok = await upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
+                // A failed upload stays "error" and is retried by the next sync (local is newer)
+                setSyncStatus(ok ? 'synced' : (typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'error'));
               } catch (err) {
                 console.warn('Failed cloud upsert:', err);
                 setSyncStatus('error');
@@ -1063,8 +1139,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         ),
         isPinned: false,
         isTrash: false,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
+        createdAt: serverNow(),
+        updatedAt: serverNow(),
       };
 
       // Set as preview only: DO NOT mutate private notes or write to storage
@@ -1113,8 +1189,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const permanentNote: Note = {
       ...sharedPreviewNote,
       id: `note-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
+      createdAt: serverNow(),
+      updatedAt: serverNow(),
     };
 
     setNotes((prev) => [permanentNote, ...prev]);
@@ -1215,8 +1291,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       ...target,
       isTrash: true,
       isPinned: false,
-      deletedAt: Date.now(),
-      updatedAt: Date.now(),
+      deletedAt: serverNow(),
+      updatedAt: serverNow(),
     };
     setNotes(prev => prev.map(n => (n.id === id ? trashed : n)));
     if (user) {
@@ -1253,7 +1329,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             ...n,
             isTrash: false,
             deletedAt: undefined,
-            updatedAt: Date.now(),
+            updatedAt: serverNow(),
           };
           if (user) {
             upsertNoteToCloud(restored, user.id, encryptionKeyRef.current);
@@ -1270,7 +1346,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(n => {
         if (n.id === id) {
-          const updated: Note = { ...n, isPinned: !n.isPinned, updatedAt: Date.now() };
+          const updated: Note = { ...n, isPinned: !n.isPinned, updatedAt: serverNow() };
           if (user) {
             upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
           }
@@ -1297,7 +1373,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             ...n,
             folderId,
             isChecklist: isChecklist ? true : false,
-            updatedAt: Date.now(),
+            updatedAt: serverNow(),
           };
           if (user) {
             upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
@@ -1348,7 +1424,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(n => {
         if (n.folderId === id) {
-          const updated = { ...n, folderId: 'default', updatedAt: Date.now() };
+          const updated = { ...n, folderId: 'default', updatedAt: serverNow() };
           if (user) upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
           return updated;
         }
@@ -1371,7 +1447,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(n => {
         if (n.folderId && idSet.has(n.folderId)) {
-          const updated = { ...n, folderId: 'default', updatedAt: Date.now() };
+          const updated = { ...n, folderId: 'default', updatedAt: serverNow() };
           if (user) upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
           return updated;
         }
@@ -1422,7 +1498,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           ? 'default'
           : selectedFolderId;
 
-      const now = Date.now();
+      const now = serverNow();
       const created: Note[] = parsed.map((item, idx) => ({
         id: `note-${now + idx}-${Math.random().toString(36).substring(2, 6)}`,
         title: item.title,
@@ -1484,7 +1560,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const lockNoteWithPassword = useCallback(
     async (noteId: string, password: string, hint?: string): Promise<void> => {
       const hash = await hashNotePassword(password, noteId);
-      const now = Date.now();
+      const now = serverNow();
       updateNote(noteId, {
         isLocked: true,
         passwordHash: hash,
@@ -1527,7 +1603,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const saltedHash = await hashNotePassword(password, noteId);
       const legacyHash = await hashNotePassword(password);
       if (note.passwordHash === saltedHash || note.passwordHash === legacyHash) {
-        const now = Date.now();
+        const now = serverNow();
         updateNote(noteId, {
           isLocked: false,
           passwordHash: undefined,
@@ -1619,11 +1695,11 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     triggerHaptic();
-    const deletedAt = Date.now();
+    const deletedAt = serverNow();
     setNotes(prev =>
       prev.map(note => {
         if (idsToDelete.has(note.id)) {
-          const trashed: Note = { ...note, isTrash: true, isPinned: false, deletedAt, updatedAt: Date.now() };
+          const trashed: Note = { ...note, isTrash: true, isPinned: false, deletedAt, updatedAt: serverNow() };
           if (user) upsertNoteToCloud(trashed, user.id, encryptionKeyRef.current);
           return trashed;
         }
@@ -1643,9 +1719,11 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       pendingTrashDelete.type === 'single' ? [pendingTrashDelete.id] : pendingTrashDelete.ids
     );
 
+    const removed = notesRef.current.filter(n => idsToRemove.has(n.id));
     setNotes(prev => prev.filter(n => !idsToRemove.has(n.id)));
     if (user) {
-      idsToRemove.forEach(id => deleteNoteFromCloud(id));
+      // Leave a tombstone in the cloud so other devices delete it too instead of re-uploading it
+      removed.forEach(n => purgeNoteInCloud(n.id, user.id, encryptionKeyRef.current, n.createdAt));
     }
 
     if (activeNoteId && idsToRemove.has(activeNoteId)) {
@@ -1686,7 +1764,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             ...note,
             isTrash: false,
             deletedAt: undefined,
-            updatedAt: Date.now(),
+            updatedAt: serverNow(),
           };
           if (user) upsertNoteToCloud(restored, user.id, encryptionKeyRef.current);
           return restored;
@@ -1710,7 +1788,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(note => {
         if (idsToToggle.has(note.id)) {
-          const updated: Note = { ...note, isPinned: targetPinned, updatedAt: Date.now() };
+          const updated: Note = { ...note, isPinned: targetPinned, updatedAt: serverNow() };
           if (user) upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
           return updated;
         }
@@ -1742,7 +1820,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             ...note,
             folderId,
             isChecklist: isChecklist ? true : false,
-            updatedAt: Date.now(),
+            updatedAt: serverNow(),
           };
           if (user) upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
           return updated;

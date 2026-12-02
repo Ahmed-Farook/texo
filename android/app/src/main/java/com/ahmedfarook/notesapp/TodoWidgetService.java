@@ -30,12 +30,27 @@ public class TodoWidgetService extends RemoteViewsService {
         private final List<TodoItem> mItems = new ArrayList<>();
 
         static class TodoItem {
+            String id;
             String text;
             boolean checked;
 
-            TodoItem(String text, boolean checked) {
+            TodoItem(String id, String text, boolean checked) {
+                this.id = id;
                 this.text = text;
                 this.checked = checked;
+            }
+        }
+
+        private void addItems(JSONArray itemsArr) {
+            if (itemsArr == null) return;
+            WidgetTaskOps.ensureIds(itemsArr);
+            for (int j = 0; j < itemsArr.length(); j++) {
+                JSONObject itemObj = itemsArr.optJSONObject(j);
+                if (itemObj == null) continue;
+                mItems.add(new TodoItem(
+                        itemObj.optString("id", ""),
+                        itemObj.optString("text", ""),
+                        itemObj.optBoolean("checked", false)));
             }
         }
 
@@ -70,15 +85,7 @@ public class TodoWidgetService extends RemoteViewsService {
                     String id = obj.optString("id", "");
                     if (id.equals(mNoteId) || (mNoteId.isEmpty() && i == 0)) {
                         mNoteId = id;
-                        JSONArray itemsArr = obj.optJSONArray("items");
-                        if (itemsArr != null) {
-                            for (int j = 0; j < itemsArr.length(); j++) {
-                                JSONObject itemObj = itemsArr.getJSONObject(j);
-                                String text = itemObj.optString("text", "");
-                                boolean checked = itemObj.optBoolean("checked", false);
-                                mItems.add(new TodoItem(text, checked));
-                            }
-                        }
+                        addItems(obj.optJSONArray("items"));
                         found = true;
                         break;
                     }
@@ -91,11 +98,7 @@ public class TodoWidgetService extends RemoteViewsService {
             if (!found && mItems.isEmpty() && (mNoteId.isEmpty() || mNoteId.equals(singleFallbackId))) {
                 String singleJson = prefs.getString(TodoWidget.KEY_ITEMS_JSON, "[]");
                 try {
-                    JSONArray singleArr = new JSONArray(singleJson);
-                    for (int k = 0; k < singleArr.length(); k++) {
-                        JSONObject itemObj = singleArr.getJSONObject(k);
-                        mItems.add(new TodoItem(itemObj.optString("text", ""), itemObj.optBoolean("checked", false)));
-                    }
+                    addItems(new JSONArray(singleJson));
                 } catch (Exception ignored) {}
             }
         }
@@ -140,6 +143,7 @@ public class TodoWidgetService extends RemoteViewsService {
             toggleFillIn.putExtra("widget_action", "toggle");
             toggleFillIn.putExtra("item_index", position);
             toggleFillIn.putExtra("item_text", item.text);
+            toggleFillIn.putExtra("item_id", item.id);
             toggleFillIn.putExtra("note_id", mNoteId);
             toggleFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             views.setOnClickFillInIntent(R.id.widget_todo_item_toggle_area, toggleFillIn);
@@ -149,6 +153,7 @@ public class TodoWidgetService extends RemoteViewsService {
             editFillIn.putExtra("widget_action", "edit");
             editFillIn.putExtra("item_index", position);
             editFillIn.putExtra("item_text", item.text);
+            editFillIn.putExtra("item_id", item.id);
             editFillIn.putExtra("note_id", mNoteId);
             editFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             views.setOnClickFillInIntent(R.id.widget_todo_item_text, editFillIn);
@@ -158,6 +163,7 @@ public class TodoWidgetService extends RemoteViewsService {
             deleteFillIn.putExtra("widget_action", "delete");
             deleteFillIn.putExtra("item_index", position);
             deleteFillIn.putExtra("item_text", item.text);
+            deleteFillIn.putExtra("item_id", item.id);
             deleteFillIn.putExtra("note_id", mNoteId);
             deleteFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             views.setOnClickFillInIntent(R.id.widget_todo_item_delete, deleteFillIn);

@@ -4,6 +4,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { syncNoteToAndroidWidget } from '../../utils/widgetSync';
 import { useNotes } from '../../store/NotesContext';
 import { hasRichNoteContent } from '../../utils/storage';
+import { parseChecklist, serializeChecklist } from '../../utils/checklistHtml';
 import { Check, ChevronDown, X } from 'lucide-react';
 
 interface ChecklistItem {
@@ -71,90 +72,19 @@ interface ChecklistEditorProps {
   theme?: 'light' | 'dark';
 }
 
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function parseChecklistHtml(html: string, fallbackTitle: string): {
   title: string;
   activeTasks: ChecklistItem[];
   completedTasks: ChecklistItem[];
 } {
-  let title = fallbackTitle || 'To-Do List';
-  const activeTasks: ChecklistItem[] = [];
-  const completedTasks: ChecklistItem[] = [];
-
-  if (!html) {
-    return { title, activeTasks, completedTasks };
-  }
-
-  try {
-    if (typeof document !== 'undefined') {
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const h1 = doc.querySelector('h1');
-      if (h1 && h1.textContent?.trim()) {
-        title = h1.textContent.trim();
-      }
-
-      const taskNodes = doc.querySelectorAll('li[data-type="taskItem"]');
-      taskNodes.forEach((node, idx) => {
-        const isChecked =
-          node.getAttribute('data-checked') === 'true' ||
-          Boolean(node.querySelector('input[type="checkbox"]:checked'));
-
-        const clone = node.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('input, label').forEach((el) => el.remove());
-        const text = clone.textContent?.trim() || '';
-
-        if (text) {
-          const item: ChecklistItem = {
-            id: `task-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-            text,
-          };
-          if (isChecked) {
-            completedTasks.push(item);
-          } else {
-            activeTasks.push(item);
-          }
-        }
-      });
-
-      return { title, activeTasks, completedTasks };
-    }
-  } catch (_) {}
-
-  // Fallback regex parsing
-  const titleMatch = html.match(/<h1>([\s\S]*?)<\/h1>/i);
-  if (titleMatch && titleMatch[1]) {
-    title = titleMatch[1].replace(/<[^>]*>/g, '').trim();
-  }
-
-  const taskRegex =
-    /<li[^>]*data-type=["']taskItem["'][^>]*data-checked=["'](true|false)["'][^>]*>([\s\S]*?)<\/li>/gi;
-  let match: RegExpExecArray | null;
-  let idx = 0;
-  while ((match = taskRegex.exec(html)) !== null) {
-    const isChecked = match[1].toLowerCase() === 'true';
-    const text = match[2].replace(/<[^>]*>/g, '').trim();
-    if (text) {
-      const item: ChecklistItem = {
-        id: `task-${idx++}-${Math.random().toString(36).slice(2, 6)}`,
-        text,
-      };
-      if (isChecked) {
-        completedTasks.push(item);
-      } else {
-        activeTasks.push(item);
-      }
-    }
-  }
-
-  return { title, activeTasks, completedTasks };
+  // Task ids come from data-id (or a deterministic id for older notes) so they stay stable across
+  // devices — sync merges checklists task by task using these ids.
+  const parsed = parseChecklist(html, fallbackTitle || 'To-Do List');
+  return {
+    title: parsed.title,
+    activeTasks: parsed.tasks.filter((t) => !t.checked).map(({ id, text }) => ({ id, text })),
+    completedTasks: parsed.tasks.filter((t) => t.checked).map(({ id, text }) => ({ id, text })),
+  };
 }
 
 function serializeChecklistHtml(
@@ -162,32 +92,10 @@ function serializeChecklistHtml(
   active: ChecklistItem[],
   completed: ChecklistItem[]
 ): string {
-  const safeTitle = escapeHtml(title.trim() || 'To-Do List');
-  const activeLis = active
-    .filter((t) => t.text.trim().length > 0)
-    .map(
-      (t) =>
-        `<li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>${escapeHtml(
-          t.text
-        )}</p></div></li>`
-    )
-    .join('');
-
-  const completedLis = completed
-    .filter((t) => t.text.trim().length > 0)
-    .map(
-      (t) =>
-        `<li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>${escapeHtml(
-          t.text
-        )}</p></div></li>`
-    )
-    .join('');
-
-  const lis =
-    activeLis + completedLis ||
-    '<li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p></p></div></li>';
-
-  return `<h1>${safeTitle}</h1><ul data-type="taskList">${lis}</ul>`;
+  return serializeChecklist(title, [
+    ...active.map((t) => ({ id: t.id, text: t.text, checked: false })),
+    ...completed.map((t) => ({ id: t.id, text: t.text, checked: true })),
+  ]);
 }
 
 export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({

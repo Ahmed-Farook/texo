@@ -29,6 +29,53 @@ public final class WidgetTaskOps {
     private WidgetTaskOps() {}
 
     // ---------------------------------------------------------------------------------------------
+    // Stable task ids (must match src/utils/checklistHtml.ts)
+    // ---------------------------------------------------------------------------------------------
+
+    /** 32-bit FNV-1a over UTF-16 code units, 8 hex chars — same as fnv1a() in checklistHtml.ts. */
+    static String fnv1a(String str) {
+        long h = 0x811c9dc5L;
+        for (int i = 0; i < str.length(); i++) {
+            h ^= str.charAt(i);
+            h = (h * 0x01000193L) & 0xffffffffL;
+        }
+        String hex = Long.toHexString(h);
+        while (hex.length() < 8) hex = "0" + hex;
+        return hex;
+    }
+
+    /** Deterministic id for a task saved before ids existed — same as deriveTaskId() in the app. */
+    static String deriveTaskId(String text, int occurrence) {
+        return "t" + fnv1a(text.trim()) + (occurrence > 0 ? "-" + occurrence : "");
+    }
+
+    static String newTaskId() {
+        return "task-w" + Long.toString(System.currentTimeMillis(), 36) + "-"
+                + UUID.randomUUID().toString().substring(0, 6);
+    }
+
+    /** Gives every item an id (derived from its text when missing), keeping ids unique. */
+    static void ensureIds(JSONArray items) {
+        if (items == null) return;
+        java.util.Map<String, Integer> seen = new java.util.HashMap<>();
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject it = items.optJSONObject(i);
+            if (it == null) continue;
+            String text = it.optString("text", "").trim();
+            int occ = seen.containsKey(text) ? seen.get(text) : 0;
+            seen.put(text, occ + 1);
+            String id = it.optString("id", "").trim();
+            if (id.isEmpty()) id = deriveTaskId(text, occ);
+            if (used.contains(id)) id = id + "~" + i;
+            used.add(id);
+            try {
+                it.put("id", id);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
     // Pure list operations
     // ---------------------------------------------------------------------------------------------
 
@@ -37,8 +84,15 @@ public final class WidgetTaskOps {
      * otherwise the first item with that exact text (preferring one in {@code preferChecked} state
      * when given). Returns -1 if no item has that text, in which case the op is skipped.
      */
-    static int findItemIndex(JSONArray items, String text, int hintIndex, Boolean preferChecked) {
-        if (items == null || text == null) return -1;
+    static int findItemIndex(JSONArray items, String itemId, String text, int hintIndex, Boolean preferChecked) {
+        if (items == null) return -1;
+        if (itemId != null && !itemId.isEmpty()) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject it = items.optJSONObject(i);
+                if (it != null && itemId.equals(it.optString("id", ""))) return i;
+            }
+        }
+        if (text == null) return -1;
         String target = text.trim();
         if (target.isEmpty()) return -1;
 
@@ -69,6 +123,7 @@ public final class WidgetTaskOps {
             if (it == null) continue;
             try {
                 JSONObject c = new JSONObject();
+                if (!it.optString("id", "").isEmpty()) c.put("id", it.optString("id", ""));
                 c.put("text", it.optString("text", ""));
                 c.put("checked", it.optBoolean("checked", false));
                 out.put(c);
@@ -104,9 +159,11 @@ public final class WidgetTaskOps {
      */
     static JSONArray applyOp(JSONArray items, JSONObject op) {
         JSONArray list = copy(items);
+        ensureIds(list);
         if (op == null) return list;
         try {
             String type = op.optString("op", "");
+            String itemId = op.optString("itemId", "");
             String itemText = op.optString("itemText", "");
             int hint = op.optInt("itemIndex", -1);
 
@@ -114,6 +171,7 @@ public final class WidgetTaskOps {
                 String text = op.optString("text", "").trim();
                 if (text.isEmpty()) return list;
                 JSONObject newItem = new JSONObject();
+                newItem.put("id", itemId.isEmpty() ? newTaskId() : itemId);
                 newItem.put("text", text);
                 newItem.put("checked", false);
                 // New tasks go to the very top of the list
@@ -125,14 +183,14 @@ public final class WidgetTaskOps {
 
             if ("toggle".equals(type)) {
                 boolean checked = op.optBoolean("checked", false);
-                int idx = findItemIndex(list, itemText, hint, !checked);
+                int idx = findItemIndex(list, itemId, itemText, hint, !checked);
                 if (idx < 0) return list;
                 if (list.getJSONObject(idx).optBoolean("checked", false) == checked) return list; // already applied
                 return setCheckedAndReorder(list, idx, checked);
             }
 
             if ("delete".equals(type)) {
-                int idx = findItemIndex(list, itemText, hint, null);
+                int idx = findItemIndex(list, itemId, itemText, hint, null);
                 if (idx < 0) return list;
                 JSONArray result = new JSONArray();
                 for (int i = 0; i < list.length(); i++) {
@@ -144,7 +202,7 @@ public final class WidgetTaskOps {
             if ("edit".equals(type)) {
                 String newText = op.optString("text", "").replaceAll("[\\r\\n]+", " ").trim();
                 if (newText.isEmpty()) return list;
-                int idx = findItemIndex(list, itemText, hint, null);
+                int idx = findItemIndex(list, itemId, itemText, hint, null);
                 if (idx < 0) return list;
                 list.getJSONObject(idx).put("text", newText);
                 return list;
@@ -193,10 +251,10 @@ public final class WidgetTaskOps {
      * @return the resolved note id, or "" if nothing was applied
      */
     public static String applyLocalAndRecord(
-            Context context, String noteId, String type, int itemIndex, String itemText, String newText) {
+            Context context, String noteId, String type, int itemIndex, String itemId, String itemText, String newText) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
         String resolvedId = noteId != null ? noteId : "";
-        long now = System.currentTimeMillis();
+        long now = WidgetCloudSyncHelper.serverNow(context);
 
         synchronized (LOCK) {
             try {
@@ -224,12 +282,13 @@ public final class WidgetTaskOps {
                         ? noteObj.optJSONArray("items")
                         : (useSingle ? new JSONArray(prefs.getString(TodoWidget.KEY_ITEMS_JSON, "[]")) : null);
                 if (baseItems == null) baseItems = new JSONArray();
+                ensureIds(baseItems);
 
                 JSONObject op = new JSONObject();
                 op.put("opId", UUID.randomUUID().toString());
                 op.put("op", type);
                 op.put("noteId", resolvedId);
-                op.put("timestamp", now);
+                op.put("timestamp", WidgetCloudSyncHelper.serverNow(context));
 
                 if (!"add".equals(type)) {
                     // Resolve the tapped task by its rendered text; fall back to the row position only
@@ -238,9 +297,10 @@ public final class WidgetTaskOps {
                     if ((text == null || text.trim().isEmpty()) && itemIndex >= 0 && itemIndex < baseItems.length()) {
                         text = baseItems.getJSONObject(itemIndex).optString("text", "");
                     }
-                    int idx = findItemIndex(baseItems, text, itemIndex, null);
+                    int idx = findItemIndex(baseItems, itemId, text, itemIndex, null);
                     if (idx < 0) return ""; // the task no longer exists — do nothing
                     JSONObject target = baseItems.getJSONObject(idx);
+                    op.put("itemId", target.optString("id", ""));
                     op.put("itemText", target.optString("text", ""));
                     op.put("itemIndex", idx);
                     if ("toggle".equals(type)) {
@@ -248,6 +308,7 @@ public final class WidgetTaskOps {
                     }
                 }
                 if (newText != null) op.put("text", newText);
+                if ("add".equals(type)) op.put("itemId", newTaskId());
 
                 JSONArray nextItems = applyOp(baseItems, op);
 

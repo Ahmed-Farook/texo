@@ -14,6 +14,7 @@ export interface Note {
   isLocked?: boolean; // whether this note is password protected
   passwordHash?: string; // SHA-256 hash of note password
   passwordHint?: string; // optional hint for the password
+  isPurged?: boolean; // sync-only: tombstone for a permanently deleted note (never shown in the UI)
   createdAt: number;
   updatedAt: number;
 }
