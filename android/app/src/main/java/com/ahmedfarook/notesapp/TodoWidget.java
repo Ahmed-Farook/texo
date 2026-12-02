@@ -50,17 +50,22 @@ public class TodoWidget extends AppWidgetProvider {
         if (ACTION_TOGGLE_TODO.equals(action)) {
             int itemIndex = intent.getIntExtra("item_index", -1);
             String noteId = intent.getStringExtra("note_id");
+            String itemText = intent.getStringExtra("item_text");
             String widgetAction = intent.getStringExtra("widget_action");
             int appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
 
-            if (itemIndex >= 0) {
-                String resolvedId = "delete".equals(widgetAction)
-                    ? deleteTodoItem(context, noteId, itemIndex, appWidgetId)
-                    : toggleTodoItem(context, noteId, itemIndex, appWidgetId);
-                if (resolvedId != null && !resolvedId.isEmpty()) {
-                    PendingResult pendingResult = goAsync();
-                    WidgetCloudSyncHelper.enqueueCloudSyncAsync(context, resolvedId, pendingResult);
-                }
+            if (itemIndex < 0) return;
+
+            if ("edit".equals(widgetAction)) {
+                openEditSheet(context, noteId, itemIndex, itemText, appWidgetId);
+                return;
+            }
+
+            String opType = "delete".equals(widgetAction) ? "delete" : "toggle";
+            String resolvedId = WidgetTaskOps.applyLocalAndRecord(context, noteId, opType, itemIndex, itemText, null);
+            if (resolvedId != null && !resolvedId.isEmpty()) {
+                PendingResult pendingResult = goAsync();
+                WidgetCloudSyncHelper.enqueueCloudSyncAsync(context, resolvedId, pendingResult);
             }
         } else if (ACTION_SYNC_CLOUD.equals(action)) {
             String noteId = intent.getStringExtra("note_id");
@@ -69,194 +74,46 @@ public class TodoWidget extends AppWidgetProvider {
         }
     }
 
-    /**
-     * Reorders a JSONArray of task items synchronously after toggling one item:
-     * - Checked item moves to top of Completed group (right after all remaining active items)
-     * - Unchecked item moves to end of Active group (right before any completed items)
-     */
-    private JSONArray toggleAndReorderItems(JSONArray source, int itemIndex, boolean[] outToggledState) {
-        JSONArray result = new JSONArray();
-        if (source == null || itemIndex < 0 || itemIndex >= source.length()) return source;
-
+    /** Opens the task edit sheet over the home screen, pre-filled with the tapped task. */
+    private void openEditSheet(Context context, String noteId, int itemIndex, String itemText, int appWidgetId) {
+        String title = "To-Do List";
         try {
-            JSONObject target = source.getJSONObject(itemIndex);
-            boolean newChecked = !target.optBoolean("checked", false);
-            outToggledState[0] = newChecked;
-            target.put("checked", newChecked);
-
-            JSONArray activeList = new JSONArray();
-            JSONArray completedList = new JSONArray();
-
-            for (int i = 0; i < source.length(); i++) {
-                if (i == itemIndex) continue;
-                JSONObject it = source.getJSONObject(i);
-                if (it.optBoolean("checked", false)) {
-                    completedList.put(it);
-                } else {
-                    activeList.put(it);
+            SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            JSONArray arr = new JSONArray(prefs.getString(KEY_ALL_CHECKLISTS_JSON, "[]"));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.getJSONObject(i);
+                if (obj.optString("id", "").equals(noteId)) {
+                    title = obj.optString("title", title);
+                    break;
                 }
             }
-
-            for (int i = 0; i < activeList.length(); i++) {
-                result.put(activeList.get(i));
-            }
-            // Places newly unchecked item at end of active, OR newly checked item at top of completed
-            result.put(target);
-            for (int i = 0; i < completedList.length(); i++) {
-                result.put(completedList.get(i));
-            }
-        } catch (Exception e) {
-            return source;
-        }
-        return result;
-    }
-
-    private void recordPendingOp(SharedPreferences prefs, SharedPreferences.Editor editor, String op, String noteId, int itemIndex, boolean checked, String text) {
-        try {
-            String opsStr = prefs.getString(KEY_PENDING_WIDGET_OPS, "[]");
-            JSONArray ops = new JSONArray(opsStr);
-            JSONObject ev = new JSONObject();
-            ev.put("op", op);
-            ev.put("noteId", noteId != null ? noteId : "");
-            if (itemIndex >= 0) ev.put("itemIndex", itemIndex);
-            if ("toggle".equals(op)) ev.put("checked", checked);
-            if (text != null) ev.put("text", text);
-            ev.put("timestamp", System.currentTimeMillis());
-            ops.put(ev);
-            editor.putString(KEY_PENDING_WIDGET_OPS, ops.toString());
         } catch (Exception ignored) {}
-    }
 
-    private void notifyWidgetListChanged(Context context, int appWidgetId) {
-        AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
-        if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_todo_listview);
-        } else {
-            ComponentName thisWidget = new ComponentName(context, TodoWidget.class);
-            int[] ids = appWidgetManager.getAppWidgetIds(thisWidget);
-            if (ids != null && ids.length > 0) {
-                appWidgetManager.notifyAppWidgetViewDataChanged(ids, R.id.widget_todo_listview);
-            }
-        }
-    }
-
-    private String toggleTodoItem(Context context, String noteId, int itemIndex, int appWidgetId) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String allJson = prefs.getString(KEY_ALL_CHECKLISTS_JSON, "[]");
-        String resolvedNoteId = noteId != null ? noteId : "";
-
+        Intent editIntent = new Intent(context, QuickAddTaskActivity.class);
+        editIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        editIntent.putExtra(QuickAddTaskActivity.EXTRA_MODE, QuickAddTaskActivity.MODE_EDIT);
+        editIntent.putExtra("note_id", noteId != null ? noteId : "");
+        editIntent.putExtra("note_title", title);
+        editIntent.putExtra("item_index", itemIndex);
+        editIntent.putExtra("item_text", itemText != null ? itemText : "");
+        editIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
         try {
-            JSONArray arr = new JSONArray(allJson);
-            boolean[] toggledState = new boolean[]{false};
-            boolean updatedInAll = false;
-            long now = System.currentTimeMillis();
-
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject noteObj = arr.getJSONObject(i);
-                String objId = noteObj.optString("id", "");
-                if (objId.equals(resolvedNoteId) || resolvedNoteId.isEmpty()) {
-                    resolvedNoteId = objId;
-                    JSONArray itemsArr = noteObj.optJSONArray("items");
-                    if (itemsArr != null && itemIndex < itemsArr.length()) {
-                        JSONArray reordered = toggleAndReorderItems(itemsArr, itemIndex, toggledState);
-                        noteObj.put("items", reordered);
-                        noteObj.put("updatedAt", now);
-                        updatedInAll = true;
-                    }
-                    break;
-                }
-            }
-
-            SharedPreferences.Editor editor = prefs.edit();
-            if (updatedInAll) {
-                editor.putString(KEY_ALL_CHECKLISTS_JSON, arr.toString());
-            }
-
-            // Update fallback single items json
-            String singleJson = prefs.getString(KEY_ITEMS_JSON, "[]");
-            try {
-                JSONArray singleArr = new JSONArray(singleJson);
-                if (itemIndex < singleArr.length()) {
-                    JSONArray reorderedSingle = toggleAndReorderItems(singleArr, itemIndex, toggledState);
-                    editor.putString(KEY_ITEMS_JSON, reorderedSingle.toString());
-                }
-            } catch (Exception ignored) {}
-
-            recordPendingOp(prefs, editor, "toggle", resolvedNoteId, itemIndex, toggledState[0], null);
-            editor.apply();
-
-            notifyWidgetListChanged(context, appWidgetId);
+            context.startActivity(editIntent);
         } catch (Exception e) {
             e.printStackTrace();
         }
-        return resolvedNoteId;
-    }
-
-    private String deleteTodoItem(Context context, String noteId, int itemIndex, int appWidgetId) {
-        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String allJson = prefs.getString(KEY_ALL_CHECKLISTS_JSON, "[]");
-        String resolvedNoteId = noteId != null ? noteId : "";
-
-        try {
-            JSONArray arr = new JSONArray(allJson);
-            boolean updatedInAll = false;
-            long now = System.currentTimeMillis();
-
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject noteObj = arr.getJSONObject(i);
-                String objId = noteObj.optString("id", "");
-                if (objId.equals(resolvedNoteId) || resolvedNoteId.isEmpty()) {
-                    resolvedNoteId = objId;
-                    JSONArray itemsArr = noteObj.optJSONArray("items");
-                    if (itemsArr != null && itemIndex < itemsArr.length()) {
-                        JSONArray remaining = new JSONArray();
-                        for (int j = 0; j < itemsArr.length(); j++) {
-                            if (j != itemIndex) {
-                                remaining.put(itemsArr.get(j));
-                            }
-                        }
-                        noteObj.put("items", remaining);
-                        noteObj.put("updatedAt", now);
-                        updatedInAll = true;
-                    }
-                    break;
-                }
-            }
-
-            SharedPreferences.Editor editor = prefs.edit();
-            if (updatedInAll) {
-                editor.putString(KEY_ALL_CHECKLISTS_JSON, arr.toString());
-            }
-
-            // Update fallback single items json
-            String singleJson = prefs.getString(KEY_ITEMS_JSON, "[]");
-            try {
-                JSONArray singleArr = new JSONArray(singleJson);
-                if (itemIndex < singleArr.length()) {
-                    JSONArray remainingSingle = new JSONArray();
-                    for (int k = 0; k < singleArr.length(); k++) {
-                        if (k != itemIndex) {
-                            remainingSingle.put(singleArr.get(k));
-                        }
-                    }
-                    editor.putString(KEY_ITEMS_JSON, remainingSingle.toString());
-                }
-            } catch (Exception ignored) {}
-
-            recordPendingOp(prefs, editor, "delete", resolvedNoteId, itemIndex, false, null);
-            editor.apply();
-
-            notifyWidgetListChanged(context, appWidgetId);
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return resolvedNoteId;
     }
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         for (int appWidgetId : appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId);
+        }
+        // Pull checklist changes made on other devices / web so the widget never shows a stale list
+        // (also pushes any widget edits still waiting from an earlier offline tap).
+        if (WidgetCloudSyncHelper.shouldRefreshFromCloud(context)) {
+            PendingResult pendingResult = goAsync();
+            WidgetCloudSyncHelper.refreshFromCloudAsync(context, pendingResult);
         }
     }
 

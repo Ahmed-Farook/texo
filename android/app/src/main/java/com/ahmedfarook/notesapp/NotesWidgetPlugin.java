@@ -220,7 +220,25 @@ public class NotesWidgetPlugin extends Plugin {
             JSArray checklistsArray = call.getArray("checklists", new JSArray());
             Context context = getContext();
             SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit().putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, checklistsArray.toString()).apply();
+            synchronized (WidgetTaskOps.LOCK) {
+                // Keep widget edits that are still waiting for sync visible on top of the app's data
+                JSONArray ops = WidgetTaskOps.readOps(prefs);
+                JSONArray next = new JSONArray();
+                for (int i = 0; i < checklistsArray.length(); i++) {
+                    org.json.JSONObject obj = checklistsArray.getJSONObject(i);
+                    String id = obj.optString("id", "");
+                    JSONArray items = obj.optJSONArray("items");
+                    for (int j = 0; j < ops.length(); j++) {
+                        org.json.JSONObject op = ops.optJSONObject(j);
+                        if (op != null && id.equals(op.optString("noteId", ""))) {
+                            items = WidgetTaskOps.applyOp(items, op);
+                        }
+                    }
+                    obj.put("items", items != null ? items : new JSONArray());
+                    next.put(obj);
+                }
+                prefs.edit().putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString()).commit();
+            }
 
             AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(context);
             ComponentName thisWidget = new ComponentName(context, TodoWidget.class);
@@ -269,15 +287,16 @@ public class NotesWidgetPlugin extends Plugin {
         try {
             Context context = getContext();
             SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-            String opsStr = prefs.getString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]");
-
-            JSONArray ops = new JSONArray(opsStr);
             JSArray retArray = new JSArray();
-            for (int i = 0; i < ops.length(); i++) {
-                retArray.put(ops.get(i));
+            // Atomically take the ops still waiting (ones already pushed to the cloud by the widget
+            // were removed from this queue, so the app never replays them a second time).
+            synchronized (WidgetTaskOps.LOCK) {
+                JSONArray ops = WidgetTaskOps.readOps(prefs);
+                for (int i = 0; i < ops.length(); i++) {
+                    retArray.put(ops.get(i));
+                }
+                prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]").commit();
             }
-
-            prefs.edit().putString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]").apply();
 
             JSObject result = new JSObject();
             result.put("ops", retArray);

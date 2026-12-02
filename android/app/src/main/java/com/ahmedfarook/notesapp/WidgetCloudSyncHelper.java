@@ -17,8 +17,16 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,9 +52,18 @@ public final class WidgetCloudSyncHelper {
     public static final String KEY_CLOUD_E2EE_KEY = "cloud_e2ee_key_b64";
     public static final String KEY_CLOUD_DIRTY_NOTES = "cloud_dirty_note_ids";
     public static final String KEY_CLOUD_SESSION_REFRESHED = "cloud_session_refreshed";
+    public static final String KEY_CLOUD_LAST_PULL_AT = "cloud_last_pull_at";
+
+    /** Minimum gap between automatic (widget onUpdate) cloud pulls. */
+    private static final long AUTO_PULL_MIN_INTERVAL_MS = 2 * 60 * 1000L;
+
+    private static final Pattern TASK_LI = Pattern.compile("<li\\b([^>]*)>([\\s\\S]*?)</li>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TAGS = Pattern.compile("<[^>]*>");
+    private static final Pattern H1 = Pattern.compile("<h1[^>]*>([\\s\\S]*?)</h1>", Pattern.CASE_INSENSITIVE);
 
     private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final Object DIRTY_LOCK = new Object();
 
     private WidgetCloudSyncHelper() {}
 
@@ -97,6 +114,7 @@ public final class WidgetCloudSyncHelper {
         SYNC_EXECUTOR.execute(() -> {
             try {
                 syncDirtyChecklistsNow(appContext);
+                pullChecklistsFromCloudNow(appContext);
             } catch (Exception e) {
                 Log.w(TAG, "Background widget cloud sync error", e);
             } finally {
@@ -109,12 +127,14 @@ public final class WidgetCloudSyncHelper {
         });
     }
 
-    private static synchronized void markDirtyNote(Context context, String noteId) {
+    private static void markDirtyNote(Context context, String noteId) {
         if (noteId == null || noteId.isEmpty()) return;
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        Set<String> dirty = readDirtyNoteIds(prefs);
-        dirty.add(noteId);
-        writeDirtyNoteIds(prefs, dirty);
+        synchronized (DIRTY_LOCK) {
+            Set<String> dirty = readDirtyNoteIds(prefs);
+            dirty.add(noteId);
+            writeDirtyNoteIds(prefs, dirty);
+        }
     }
 
     private static Set<String> readDirtyNoteIds(SharedPreferences prefs) {
@@ -134,68 +154,441 @@ public final class WidgetCloudSyncHelper {
         for (String id : ids) {
             arr.put(id);
         }
-        prefs.edit().putString(KEY_CLOUD_DIRTY_NOTES, arr.toString()).apply();
+        prefs.edit().putString(KEY_CLOUD_DIRTY_NOTES, arr.toString()).commit();
     }
 
-    private static synchronized void syncDirtyChecklistsNow(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        String supabaseUrl = prefs.getString(KEY_CLOUD_URL, "");
-        String anonKey = prefs.getString(KEY_CLOUD_ANON_KEY, "");
-        String accessToken = prefs.getString(KEY_CLOUD_ACCESS_TOKEN, "");
-        String refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, "");
-        long expiresAt = prefs.getLong(KEY_CLOUD_EXPIRES_AT, 0L);
-        String userId = prefs.getString(KEY_CLOUD_USER_ID, "");
-        String e2eeKeyB64 = prefs.getString(KEY_CLOUD_E2EE_KEY, "");
+    // ---------------------------------------------------------------------------------------------
+    // Pull from cloud (keeps the widget in sync with edits made on web / other devices)
+    // ---------------------------------------------------------------------------------------------
 
-        if (supabaseUrl.isEmpty() || anonKey.isEmpty() || accessToken.isEmpty() || userId.isEmpty()) {
-            return;
+    public static boolean shouldRefreshFromCloud(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.getString(KEY_CLOUD_ACCESS_TOKEN, "").isEmpty()) return false;
+        long last = prefs.getLong(KEY_CLOUD_LAST_PULL_AT, 0L);
+        return System.currentTimeMillis() - last >= AUTO_PULL_MIN_INTERVAL_MS
+                || !readDirtyNoteIds(prefs).isEmpty();
+    }
+
+    public static void refreshFromCloudAsync(final Context context, final BroadcastReceiver.PendingResult pendingResult) {
+        final Context appContext = context.getApplicationContext();
+        SYNC_EXECUTOR.execute(() -> {
+            try {
+                syncDirtyChecklistsNow(appContext);
+                pullChecklistsFromCloudNow(appContext);
+            } catch (Exception e) {
+                Log.w(TAG, "Widget cloud refresh error", e);
+            } finally {
+                if (pendingResult != null) {
+                    try {
+                        pendingResult.finish();
+                    } catch (Exception ignored) {}
+                }
+            }
+        });
+    }
+
+    /** Holds the connection details, refreshing the access token on demand. */
+    private static final class Cloud {
+        final SharedPreferences prefs;
+        final String url;
+        final String anonKey;
+        final String userId;
+        final String e2eeKeyB64;
+        String accessToken;
+        String refreshToken;
+
+        Cloud(SharedPreferences prefs) {
+            this.prefs = prefs;
+            String u = prefs.getString(KEY_CLOUD_URL, "");
+            this.url = u.endsWith("/") ? u.substring(0, u.length() - 1) : u;
+            this.anonKey = prefs.getString(KEY_CLOUD_ANON_KEY, "");
+            this.userId = prefs.getString(KEY_CLOUD_USER_ID, "");
+            this.e2eeKeyB64 = prefs.getString(KEY_CLOUD_E2EE_KEY, "");
+            this.accessToken = prefs.getString(KEY_CLOUD_ACCESS_TOKEN, "");
+            this.refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, "");
         }
+
+        boolean isConfigured() {
+            return !url.isEmpty() && !anonKey.isEmpty() && !accessToken.isEmpty() && !userId.isEmpty();
+        }
+
+        void refreshIfExpiring() {
+            long expiresAt = prefs.getLong(KEY_CLOUD_EXPIRES_AT, 0L);
+            long nowSec = System.currentTimeMillis() / 1000L;
+            if (expiresAt > 0 && nowSec >= (expiresAt - 60L)) refresh();
+        }
+
+        boolean refresh() {
+            if (refreshToken.isEmpty()) return false;
+            String refreshed = refreshAuthToken(prefs, url, anonKey, refreshToken);
+            if (refreshed == null || refreshed.isEmpty()) return false;
+            accessToken = refreshed;
+            refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, refreshToken);
+            return true;
+        }
+
+        /** GET a PostgREST path; returns the body, or null on failure. Retries once after a token refresh. */
+        String get(String pathAndQuery) throws Exception {
+            HttpResult r = httpGet(url + pathAndQuery, anonKey, accessToken);
+            if ((r.status == 401 || r.status == 403) && refresh()) {
+                r = httpGet(url + pathAndQuery, anonKey, accessToken);
+            }
+            return (r.status >= 200 && r.status < 300) ? r.body : null;
+        }
+
+        int upsert(JSONObject payload) throws Exception {
+            int status = postUpsertNote(url, anonKey, accessToken, payload);
+            if ((status == 401 || status == 403) && refresh()) {
+                status = postUpsertNote(url, anonKey, accessToken, payload);
+            }
+            return status;
+        }
+    }
+
+    /** A decrypted remote checklist. */
+    private static final class RemoteChecklist {
+        String id;
+        String title;
+        JSONArray items;
+        String folderId;
+        boolean isPinned;
+        boolean isTrash;
+        boolean isChecklist;
+        boolean isLocked;
+        long createdAt;
+        long updatedAt;
+    }
+
+    private static String enc(String v) throws Exception {
+        return URLEncoder.encode(v, "UTF-8");
+    }
+
+    /**
+     * Pulls every checklist from the cloud, re-applies any widget ops that are still waiting to be
+     * uploaded, and rewrites the widget snapshot. Checklists that exist only locally are kept.
+     */
+    private static void pullChecklistsFromCloudNow(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        Cloud cloud = new Cloud(prefs);
+        if (!cloud.isConfigured()) return;
+        cloud.refreshIfExpiring();
+        SecretKeySpec aesKey = buildKey(cloud.e2eeKeyB64);
+
+        try {
+            String idsBody = cloud.get("/rest/v1/notes?select=id&user_id=eq." + enc(cloud.userId));
+            String rowsBody = cloud.get("/rest/v1/notes?select=*&user_id=eq." + enc(cloud.userId)
+                    + "&folder_id=eq.checklists&is_trash=eq.false");
+            if (idsBody == null || rowsBody == null) return;
+
+            Set<String> remoteIds = new HashSet<>();
+            JSONArray idRows = new JSONArray(idsBody);
+            for (int i = 0; i < idRows.length(); i++) {
+                remoteIds.add(idRows.getJSONObject(i).optString("id", ""));
+            }
+
+            Map<String, RemoteChecklist> live = new HashMap<>();
+            List<RemoteChecklist> liveOrdered = new ArrayList<>();
+            JSONArray rows = new JSONArray(rowsBody);
+            for (int i = 0; i < rows.length(); i++) {
+                RemoteChecklist rc = parseRemoteRow(rows.getJSONObject(i), aesKey);
+                if (rc == null || rc.isTrash || rc.isLocked || !rc.isChecklist) continue;
+                live.put(rc.id, rc);
+                liveOrdered.add(rc);
+            }
+            // Newest first for checklists the widget hasn't seen yet
+            java.util.Collections.sort(liveOrdered, (a, b) -> Long.compare(b.updatedAt, a.updatedAt));
+
+            synchronized (WidgetTaskOps.LOCK) {
+                JSONArray ops = WidgetTaskOps.readOps(prefs);
+                JSONArray current = new JSONArray(prefs.getString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, "[]"));
+                JSONArray next = new JSONArray();
+                Set<String> placed = new HashSet<>();
+
+                for (int i = 0; i < current.length(); i++) {
+                    JSONObject local = current.getJSONObject(i);
+                    String id = local.optString("id", "");
+                    RemoteChecklist rc = live.get(id);
+                    if (rc != null) {
+                        next.put(snapshotFromRemote(rc, ops));
+                        placed.add(id);
+                    } else if (!remoteIds.contains(id)) {
+                        // Not uploaded yet (e.g. created offline in the app) — keep as is
+                        next.put(local);
+                        placed.add(id);
+                    }
+                    // else: trashed / locked / no longer a checklist remotely → drop from widget
+                }
+                for (RemoteChecklist rc : liveOrdered) {
+                    if (!placed.contains(rc.id)) next.put(snapshotFromRemote(rc, ops));
+                }
+
+                SharedPreferences.Editor editor = prefs.edit();
+                editor.putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString());
+
+                // Keep the legacy single-list fallback in step too
+                String singleId = prefs.getString(TodoWidget.KEY_NOTE_ID, "");
+                RemoteChecklist single = live.get(singleId);
+                if (single != null) {
+                    editor.putString(TodoWidget.KEY_NOTE_TITLE, single.title);
+                    editor.putString(TodoWidget.KEY_ITEMS_JSON,
+                            snapshotFromRemote(single, ops).optJSONArray("items").toString());
+                }
+                editor.putLong(KEY_CLOUD_LAST_PULL_AT, System.currentTimeMillis());
+                editor.commit();
+            }
+
+            WidgetTaskOps.notifyAllTodoWidgets(context);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed pulling checklists for widget", e);
+        }
+    }
+
+    private static JSONObject snapshotFromRemote(RemoteChecklist rc, JSONArray ops) throws Exception {
+        JSONArray items = applyOpsForNote(rc.items, ops, rc.id);
+        JSONObject obj = new JSONObject();
+        obj.put("id", rc.id);
+        obj.put("title", rc.title);
+        obj.put("items", items);
+        obj.put("folderId", rc.folderId);
+        obj.put("isPinned", rc.isPinned);
+        obj.put("createdAt", rc.createdAt);
+        obj.put("updatedAt", rc.updatedAt);
+        return obj;
+    }
+
+    private static JSONArray applyOpsForNote(JSONArray items, JSONArray ops, String noteId) {
+        JSONArray result = items != null ? items : new JSONArray();
+        for (int i = 0; i < ops.length(); i++) {
+            JSONObject op = ops.optJSONObject(i);
+            if (op == null || !noteId.equals(op.optString("noteId", ""))) continue;
+            result = WidgetTaskOps.applyOp(result, op);
+        }
+        return result;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Push widget edits (merge onto the latest cloud version, never overwrite it with a stale copy)
+    // ---------------------------------------------------------------------------------------------
+
+    private static void syncDirtyChecklistsNow(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        Cloud cloud = new Cloud(prefs);
+        if (!cloud.isConfigured()) return;
 
         Set<String> dirtyIds = readDirtyNoteIds(prefs);
-        if (dirtyIds.isEmpty()) {
-            return;
-        }
+        if (dirtyIds.isEmpty()) return;
 
-        // Proactively refresh Supabase JWT if expired or expiring within 60 seconds
-        long nowSec = System.currentTimeMillis() / 1000L;
-        if (expiresAt > 0 && nowSec >= (expiresAt - 60L) && !refreshToken.isEmpty()) {
-            String refreshedAccess = refreshAuthToken(prefs, supabaseUrl, anonKey, refreshToken);
-            if (refreshedAccess != null && !refreshedAccess.isEmpty()) {
-                accessToken = refreshedAccess;
-                refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, refreshToken);
-            }
-        }
+        cloud.refreshIfExpiring();
+        SecretKeySpec aesKey = buildKey(cloud.e2eeKeyB64);
 
         Set<String> remainingDirty = new LinkedHashSet<>();
         for (String noteId : dirtyIds) {
             try {
-                JSONObject noteObj = findChecklistSnapshot(prefs, noteId);
-                if (noteObj == null) {
+                // 1. Snapshot the ops waiting for this note
+                List<JSONObject> noteOps = new ArrayList<>();
+                synchronized (WidgetTaskOps.LOCK) {
+                    JSONArray ops = WidgetTaskOps.readOps(prefs);
+                    for (int i = 0; i < ops.length(); i++) {
+                        JSONObject op = ops.optJSONObject(i);
+                        if (op != null && noteId.equals(op.optString("noteId", ""))
+                                && !op.optString("opId", "").isEmpty()) {
+                            noteOps.add(op);
+                        }
+                    }
+                }
+                if (noteOps.isEmpty()) continue;
+
+                // 2. Fetch the latest version from the cloud
+                String body = cloud.get("/rest/v1/notes?select=*&id=eq." + enc(noteId));
+                if (body == null) {
+                    remainingDirty.add(noteId); // offline / server error: retry later
+                    continue;
+                }
+                JSONArray rows = new JSONArray(body);
+                RemoteChecklist remote = rows.length() > 0 ? parseRemoteRow(rows.getJSONObject(0), aesKey) : null;
+                if (rows.length() > 0 && remote == null) {
+                    // Could not decrypt (e.g. key changed). Leave ops for the app to apply.
+                    continue;
+                }
+                if (remote != null && (remote.isTrash || remote.isLocked || !remote.isChecklist)) {
+                    // The checklist was deleted / locked / converted elsewhere — don't resurrect or clobber it.
+                    // The app will reconcile the remaining ops when opened.
                     continue;
                 }
 
-                JSONObject dbPayload = buildEncryptedDbPayload(noteObj, userId, e2eeKeyB64);
-                int status = postUpsertNote(supabaseUrl, anonKey, accessToken, dbPayload);
+                JSONObject toPush;
+                long now = System.currentTimeMillis();
+                if (remote != null) {
+                    JSONArray merged = remote.items;
+                    for (JSONObject op : noteOps) merged = WidgetTaskOps.applyOp(merged, op);
+                    if (merged.toString().equals(remote.items.toString())) {
+                        toPush = null; // nothing to change (ops already reflected in cloud)
+                    } else {
+                        toPush = new JSONObject();
+                        toPush.put("id", remote.id);
+                        toPush.put("title", remote.title);
+                        toPush.put("items", merged);
+                        toPush.put("folderId", remote.folderId);
+                        toPush.put("isPinned", remote.isPinned);
+                        toPush.put("createdAt", remote.createdAt);
+                        toPush.put("updatedAt", Math.max(now, remote.updatedAt + 1));
+                    }
+                } else {
+                    // Not in the cloud: either never uploaded or permanently deleted elsewhere.
+                    // Don't resurrect it from the widget — the app reconciles these ops when opened.
+                    continue;
+                }
 
-                if ((status == 401 || status == 403) && !refreshToken.isEmpty()) {
-                    String refreshedAccess = refreshAuthToken(prefs, supabaseUrl, anonKey, refreshToken);
-                    if (refreshedAccess != null && !refreshedAccess.isEmpty()) {
-                        accessToken = refreshedAccess;
-                        refreshToken = prefs.getString(KEY_CLOUD_REFRESH_TOKEN, refreshToken);
-                        status = postUpsertNote(supabaseUrl, anonKey, accessToken, dbPayload);
+                if (toPush != null) {
+                    int status = cloud.upsert(buildEncryptedDbPayload(toPush, cloud.userId, cloud.e2eeKeyB64));
+                    if (status < 200 || status >= 300) {
+                        remainingDirty.add(noteId);
+                        continue;
                     }
                 }
 
-                if (status < 200 || status >= 300) {
-                    remainingDirty.add(noteId);
+                // 3. These ops are now in the cloud: drop them so the app never replays them again
+                Set<String> doneIds = new HashSet<>();
+                for (JSONObject op : noteOps) doneIds.add(op.optString("opId", ""));
+                synchronized (WidgetTaskOps.LOCK) {
+                    WidgetTaskOps.removeOps(prefs, doneIds);
                 }
             } catch (Exception e) {
-                Log.w(TAG, "Failed cloud upsert for checklist " + noteId, e);
+                Log.w(TAG, "Failed cloud sync for checklist " + noteId, e);
                 remainingDirty.add(noteId);
             }
         }
 
-        writeDirtyNoteIds(prefs, remainingDirty);
+        synchronized (DIRTY_LOCK) {
+            // Keep ids that were marked dirty while we were syncing
+            Set<String> latest = readDirtyNoteIds(prefs);
+            latest.removeAll(dirtyIds);
+            latest.addAll(remainingDirty);
+            writeDirtyNoteIds(prefs, latest);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Decrypt + parse a remote row
+    // ---------------------------------------------------------------------------------------------
+
+    private static SecretKeySpec buildKey(String e2eeKeyB64) {
+        try {
+            if (e2eeKeyB64 != null && !e2eeKeyB64.isEmpty()) {
+                byte[] rawKey = Base64.decode(e2eeKeyB64, Base64.DEFAULT);
+                if (rawKey != null && rawKey.length == 32) return new SecretKeySpec(rawKey, "AES");
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** Returns null if the row cannot be decrypted. */
+    private static RemoteChecklist parseRemoteRow(JSONObject row, SecretKeySpec key) {
+        try {
+            RemoteChecklist rc = new RemoteChecklist();
+            rc.id = row.optString("id", "");
+            rc.folderId = row.optString("folder_id", "checklists");
+            rc.isPinned = row.optBoolean("is_pinned", false);
+            rc.isTrash = row.optBoolean("is_trash", false);
+            rc.createdAt = row.optLong("created_at", 0L);
+            rc.updatedAt = row.optLong("updated_at", 0L);
+
+            String content = decryptText(row.optString("content", ""), key);
+            String title = decryptText(row.optString("title", ""), key);
+            if (content == null || title == null) return null;
+
+            String html = content;
+            Boolean flag = null;
+            if (content.startsWith("{\"html\":")) {
+                JSONObject bundle = new JSONObject(content);
+                html = bundle.optString("html", "");
+                if (bundle.has("isChecklist")) flag = bundle.optBoolean("isChecklist", false);
+                rc.isLocked = bundle.optBoolean("isLocked", false);
+            }
+            rc.isChecklist = flag != null
+                    ? flag
+                    : ("checklists".equals(rc.folderId) && html.contains("data-type=\"taskList\""));
+
+            if (title.trim().isEmpty()) {
+                Matcher h1 = H1.matcher(html);
+                if (h1.find()) title = decodeEntities(TAGS.matcher(h1.group(1)).replaceAll("")).trim();
+            }
+            rc.title = title.trim().isEmpty() ? "To-Do List" : title.trim();
+            rc.items = extractItems(html);
+            return rc;
+        } catch (Exception e) {
+            Log.w(TAG, "Failed parsing remote checklist", e);
+            return null;
+        }
+    }
+
+    /** Mirrors extractChecklistFromHtml() in widgetSync.ts. */
+    private static JSONArray extractItems(String html) throws Exception {
+        JSONArray items = new JSONArray();
+        if (html == null) return items;
+        Matcher m = TASK_LI.matcher(html);
+        while (m.find()) {
+            String attrs = m.group(1);
+            if (!attrs.contains("data-type=\"taskItem\"")) continue;
+            String text = decodeEntities(TAGS.matcher(m.group(2)).replaceAll("")).trim();
+            if (text.isEmpty()) continue;
+            JSONObject it = new JSONObject();
+            it.put("text", text);
+            it.put("checked", attrs.contains("data-checked=\"true\""));
+            items.put(it);
+        }
+        return items;
+    }
+
+    private static String decodeEntities(String s) {
+        return s.replace("&nbsp;", "\u00A0")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&#x27;", "'")
+                .replace("&amp;", "&");
+    }
+
+    /** Returns null when the text is encrypted and cannot be decrypted. */
+    private static String decryptText(String text, SecretKeySpec key) {
+        if (text == null) return "";
+        if (!text.startsWith(ENCRYPTION_PREFIX)) return text;
+        if (key == null) return null;
+        try {
+            String[] parts = text.substring(ENCRYPTION_PREFIX.length()).split(":");
+            if (parts.length != 2) return null;
+            byte[] iv = Base64.decode(parts[0], Base64.DEFAULT);
+            byte[] data = Base64.decode(parts[1], Base64.DEFAULT);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, iv));
+            return new String(cipher.doFinal(data), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static final class HttpResult {
+        int status;
+        String body;
+    }
+
+    private static HttpResult httpGet(String fullUrl, String anonKey, String accessToken) throws Exception {
+        HttpURLConnection conn = (HttpURLConnection) new URL(fullUrl).openConnection();
+        try {
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("apikey", anonKey);
+            conn.setRequestProperty("Authorization", "Bearer " + accessToken);
+            conn.setRequestProperty("Accept", "application/json");
+            HttpResult r = new HttpResult();
+            r.status = conn.getResponseCode();
+            r.body = (r.status >= 200 && r.status < 300) ? readStream(conn.getInputStream()) : "";
+            return r;
+        } finally {
+            conn.disconnect();
+        }
     }
 
     private static JSONObject findChecklistSnapshot(SharedPreferences prefs, String noteId) {

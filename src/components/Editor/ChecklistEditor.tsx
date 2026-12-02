@@ -283,7 +283,8 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
       text,
     };
 
-    const nextActive = [...activeTasks, newTask];
+    // New tasks go to the top of the list
+    const nextActive = [newTask, ...activeTasks];
     setActiveTasks(nextActive);
     setAdderText('');
     triggerHaptic();

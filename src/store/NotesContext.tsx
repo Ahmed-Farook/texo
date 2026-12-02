@@ -172,6 +172,8 @@ export async function hashNotePassword(password: string, salt: string = ''): Pro
 
 const NotesContext = createContext<NotesContextType | undefined>(undefined);
 
+const WELCOME_NOTE_ID = 'note-welcome';
+
 export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [notes, setNotes] = useState<Note[]>(() => loadStoredNotes());
   const [folders, setFolders] = useState<Folder[]>(() => loadStoredFolders());
@@ -267,12 +269,17 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const lastSyncTimeRef = useRef<number>(0);
 
   // Fast, reliable bidirectional cloud synchronization
-  const syncWithCloud = useCallback(async (showIndicator = false, force = false) => {
-    if (!user || !encryptionKeyRef.current || isSyncingRef.current) return;
+  const syncPromiseRef = useRef<Promise<void> | null>(null);
+  const syncWithCloud = useCallback(async (showIndicator = false, force = false): Promise<void> => {
+    if (!user || !encryptionKeyRef.current) return;
+    // A sync is already running: let callers await that one instead of racing it
+    if (isSyncingRef.current) return syncPromiseRef.current ?? undefined;
     // Debounce rapid repeated sync calls unless explicitly forced
     if (!force && Date.now() - lastSyncTimeRef.current < 2000) return;
 
     isSyncingRef.current = true;
+    let resolveRun: () => void = () => {};
+    syncPromiseRef.current = new Promise<void>((resolve) => { resolveRun = resolve; });
     if (showIndicator) setSyncStatus('syncing');
 
     // Safety guarantee: never get stuck in syncing mode
@@ -301,11 +308,39 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         effectiveRemoteNotes = INITIAL_NOTES;
       }
 
-      const persistedLocalNotes = notesRef.current.filter((n) => !n.isDraft);
-      const { merged: mergedNotes, toUpload: notesToUpload } = mergeNotes(
+      let persistedLocalNotes = notesRef.current.filter((n) => !n.isDraft);
+
+      // The built-in "Welcome to texō" note uses a fixed id shared by every account, so it can never
+      // be uploaded (the global primary key belongs to whoever created it first). Left alone it stays
+      // stuck on just this device. Drop the untouched seed once we have the account's real notes; if the
+      // user actually edited it, give it a unique id so it syncs like any other note.
+      const welcomeSeed = INITIAL_NOTES.find((n) => n.id === WELCOME_NOTE_ID);
+      const localWelcome = persistedLocalNotes.find((n) => n.id === WELCOME_NOTE_ID);
+      if (localWelcome && !effectiveRemoteNotes.some((n) => n.id === WELCOME_NOTE_ID)) {
+        const isUntouchedSeed =
+          !!welcomeSeed &&
+          localWelcome.content === welcomeSeed.content &&
+          localWelcome.title === welcomeSeed.title;
+        if (isUntouchedSeed || localWelcome.isTrash) {
+          if (effectiveRemoteNotes.length > 0 || localWelcome.isTrash) {
+            persistedLocalNotes = persistedLocalNotes.filter((n) => n.id !== WELCOME_NOTE_ID);
+            if (activeNoteIdRef.current === WELCOME_NOTE_ID) setActiveNoteIdState(null);
+          }
+        } else {
+          const newId = `note-${Date.now()}-welcome`;
+          persistedLocalNotes = persistedLocalNotes.map((n) =>
+            n.id === WELCOME_NOTE_ID ? { ...n, id: newId, updatedAt: Date.now() } : n
+          );
+          if (activeNoteIdRef.current === WELCOME_NOTE_ID) setActiveNoteIdState(newId);
+        }
+      }
+
+      const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(
         persistedLocalNotes,
         effectiveRemoteNotes
       );
+      // Never try to upload the shared-id seed note (it is rejected by the server anyway)
+      const notesToUpload = mergedToUpload.filter((n) => n.id !== WELCOME_NOTE_ID);
       const { merged: mergedFolders, toUpload: foldersToUpload } = mergeFolders(
         foldersRef.current,
         remoteFolders
@@ -315,7 +350,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const activeDraft = notesRef.current.find(
         (n) => n.isDraft && n.id === activeNoteIdRef.current && !mergedNotes.some((m) => m.id === n.id)
       );
-      setNotes(activeDraft ? [activeDraft, ...mergedNotes] : mergedNotes);
+      const nextNotes = activeDraft ? [activeDraft, ...mergedNotes] : mergedNotes;
+      // Expose merged notes right away so follow-up steps (e.g. widget ops) work on the fresh data
+      notesRef.current = nextNotes;
+      setNotes(nextNotes);
       setFolders(mergedFolders);
       setSyncStatus('synced');
       lastSyncTimeRef.current = Date.now();
@@ -338,8 +376,15 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     } finally {
       clearTimeout(safetyTimer);
       isSyncingRef.current = false;
+      syncPromiseRef.current = null;
+      resolveRun();
     }
   }, [user, setSyncStatus]);
+
+  // Applies widget edits that haven't reached the cloud yet — always on top of the latest cloud data,
+  // so a stale local copy can't overwrite newer edits from web / other devices.
+  const applyWidgetOpsRef = useRef<() => Promise<void>>(async () => {});
+  const applyPendingWidgetOps = useCallback(() => applyWidgetOpsRef.current(), []);
 
   // Auto-prune any unnamed or system folders from custom folders on startup
   useEffect(() => {
@@ -466,7 +511,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     let resumeHandle: any = null;
 
     const handleWidgetWake = () => {
-      syncPendingWidgetToggles(notesRef.current, updateNote);
+      // Pulls from the cloud first, then applies any widget edits still waiting
+      applyPendingWidgetOps();
       processPendingWidgetLaunchRef.current();
     };
 
@@ -474,13 +520,11 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       CapApp.addListener('appStateChange', ({ isActive }) => {
         if (isActive) {
           handleWidgetWake();
-          syncWithCloud(true, true);
         }
       }).then(handle => { appStateHandle = handle; });
 
       CapApp.addListener('resume', () => {
         handleWidgetWake();
-        syncWithCloud(true, true);
       }).then(handle => { resumeHandle = handle; });
     } catch (e) {
       console.warn('Failed to attach Capacitor app lifecycle listeners:', e);
@@ -490,7 +534,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (appStateHandle?.remove) appStateHandle.remove();
       if (resumeHandle?.remove) resumeHandle.remove();
     };
-  }, [syncWithCloud]);
+  }, [applyPendingWidgetOps]);
 
   // Fast background auto-sync whenever the window regains focus, becomes visible, or network comes online
   useEffect(() => {
@@ -888,14 +932,14 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setMobileViewState('editor');
 
     // Also pull any widget task toggles/adds immediately onto the opened checklist
-    syncPendingWidgetToggles(notesRef.current, updateNote);
+    applyPendingWidgetOps();
 
     if (triggerQuickAdd) {
       setTimeout(() => {
         window.dispatchEvent(new CustomEvent('editor:quick-add-checklist'));
       }, 300);
     }
-  }, [discardDrafts, updateNote]);
+  }, [discardDrafts, applyPendingWidgetOps]);
 
   // Complete a deferred widget open if cloud sync just delivered the requested note
   useEffect(() => {
@@ -1100,11 +1144,29 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return () => clearTimeout(timer);
   }, [notes, activeNoteId]);
 
+  // Wire up the widget-op applier: cloud pull first (when signed in), then replay remaining widget edits
+  applyWidgetOpsRef.current = async () => {
+    if (!Capacitor.isNativePlatform()) return;
+    if (user && encryptionKeyRef.current) {
+      try {
+        await syncWithCloud(false, true);
+      } catch (_) {}
+    } else {
+      // Signed in but the session / key is still being restored: wait (this re-runs once ready)
+      // instead of applying widget edits to a possibly stale local copy.
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (data?.session) return;
+      } catch (_) {}
+    }
+    await syncPendingWidgetToggles(notesRef.current, updateNote);
+  };
+
   // Apply any checklist items toggled on the Android widget while app was backgrounded
   useEffect(() => {
     let mounted = true;
     const pullWidgetOps = async () => {
-      await syncPendingWidgetToggles(notesRef.current, updateNote);
+      await applyPendingWidgetOps();
       if (mounted && !hasInitialWidgetSyncCompletedRef.current) {
         hasInitialWidgetSyncCompletedRef.current = true;
         setTimeout(() => {
@@ -1116,7 +1178,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     pullWidgetOps();
 
     const handleFocusOrResume = () => {
-      syncPendingWidgetToggles(notesRef.current, updateNote);
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      applyPendingWidgetOps();
     };
 
     window.addEventListener('focus', handleFocusOrResume);
@@ -1126,7 +1189,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       window.removeEventListener('focus', handleFocusOrResume);
       window.removeEventListener('visibilitychange', handleFocusOrResume);
     };
-  }, [updateNote]);
+  }, [applyPendingWidgetOps, user, encryptionKey]);
 
   // Move note to Recycle Bin (or discard unedited draft immediately without cluttering Recycle Bin)
   const deleteNote = useCallback((id: string) => {

@@ -275,94 +275,112 @@ function computeChecklistPreview(html: string): string {
   return `${done}/${items.length} completed`;
 }
 
+function taskNodeText(node: Element): string {
+  const clone = node.cloneNode(true) as HTMLElement;
+  clone.querySelectorAll('input, label').forEach((el) => el.remove());
+  return (clone.textContent || '').trim();
+}
+
 /**
- * Updates taskItem checked state at a specific index in a Note's HTML.
- * Ordering matches ChecklistEditor & Google Tasks:
+ * Finds the task a widget op refers to — by its TEXT, using the widget's row index only as a
+ * tie-breaker. Never falls back to position alone: positions drift whenever the checklist is
+ * edited elsewhere, and replaying a position on a different version toggles the wrong task.
+ */
+function findTaskNode(
+  doc: Document,
+  itemText: string,
+  hintIndex: number | undefined,
+  preferChecked?: boolean
+): Element | null {
+  const target = (itemText || '').trim();
+  if (!target) return null;
+  const nodes = Array.from(doc.querySelectorAll('li[data-type="taskItem"]')).filter(
+    (n) => taskNodeText(n).length > 0
+  );
+  if (typeof hintIndex === 'number' && nodes[hintIndex] && taskNodeText(nodes[hintIndex]) === target) {
+    return nodes[hintIndex];
+  }
+  const matches = nodes.filter((n) => taskNodeText(n) === target);
+  if (matches.length === 0) return null;
+  if (preferChecked !== undefined) {
+    const preferred = matches.find((n) => (n.getAttribute('data-checked') === 'true') === preferChecked);
+    if (preferred) return preferred;
+  }
+  return matches[0];
+}
+
+/**
+ * Sets a task's checked state (found by text). Ordering matches ChecklistEditor & Google Tasks:
  * - Checked items move to top of Completed section (first checked item)
  * - Unchecked items move to bottom of Active section (right before first checked item)
  */
-export function toggleTaskItemInHtml(html: string, targetIndex: number, checked: boolean): string {
-  if (!html) return html;
+export function toggleTaskItemInHtml(
+  html: string,
+  itemText: string,
+  hintIndex: number | undefined,
+  checked: boolean
+): string {
+  if (!html || typeof document === 'undefined') return html;
   try {
-    if (typeof document !== 'undefined') {
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      // Only consider real non-empty task items (matching extractChecklistFromHtml indices)
-      const allTaskNodes = Array.from(doc.querySelectorAll('li[data-type="taskItem"]'));
-      const nonEmptyNodes = allTaskNodes.filter((node) => {
-        const clone = node.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('input, label').forEach((el) => el.remove());
-        return (clone.textContent || '').trim().length > 0;
-      });
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const target = findTaskNode(doc, itemText, hintIndex, !checked);
+    if (!target) return html;
+    if ((target.getAttribute('data-checked') === 'true') === checked) return html; // already applied
 
-      const target = nonEmptyNodes[targetIndex];
-      if (target) {
-        target.setAttribute('data-checked', checked ? 'true' : 'false');
-        const cb = target.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-        if (cb) {
-          cb.checked = checked;
-          if (checked) {
-            cb.setAttribute('checked', 'checked');
-          } else {
-            cb.removeAttribute('checked');
-          }
-        }
-
-        const parentList = target.parentElement;
-        if (parentList && parentList.getAttribute('data-type') === 'taskList') {
-          const otherCompleted = Array.from(
-            parentList.querySelectorAll('li[data-type="taskItem"][data-checked="true"]')
-          ).find((el) => el !== target);
-
-          if (checked) {
-            if (otherCompleted) {
-              parentList.insertBefore(target, otherCompleted);
-            } else {
-              parentList.appendChild(target);
-            }
-          } else {
-            if (otherCompleted) {
-              parentList.insertBefore(target, otherCompleted);
-            } else {
-              parentList.appendChild(target);
-            }
-          }
-        }
-
-        return doc.body.innerHTML;
-      }
+    target.setAttribute('data-checked', checked ? 'true' : 'false');
+    const cb = target.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+    if (cb) {
+      cb.checked = checked;
+      if (checked) cb.setAttribute('checked', 'checked');
+      else cb.removeAttribute('checked');
     }
-  } catch (_) {}
 
-  return html;
+    const parentList = target.parentElement;
+    if (parentList && parentList.getAttribute('data-type') === 'taskList') {
+      const otherCompleted = Array.from(
+        parentList.querySelectorAll('li[data-type="taskItem"][data-checked="true"]')
+      ).find((el) => el !== target);
+      if (otherCompleted) parentList.insertBefore(target, otherCompleted);
+      else parentList.appendChild(target);
+    }
+    return doc.body.innerHTML;
+  } catch (_) {
+    return html;
+  }
+}
+
+/** Deletes a task (found by text). */
+export function deleteTaskItemInHtml(html: string, itemText: string, hintIndex?: number): string {
+  if (!html || typeof document === 'undefined') return html;
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const target = findTaskNode(doc, itemText, hintIndex);
+    if (!target) return html;
+    target.remove();
+    return doc.body.innerHTML;
+  } catch (_) {
+    return html;
+  }
+}
+
+/** Replaces a task's text (found by its previous text). */
+export function editTaskItemInHtml(html: string, itemText: string, hintIndex: number | undefined, newText: string): string {
+  const clean = (newText || '').replace(/[\r\n]+/g, ' ').trim();
+  if (!html || !clean || typeof document === 'undefined') return html;
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const target = findTaskNode(doc, itemText, hintIndex);
+    if (!target) return html;
+    const content = target.querySelector(':scope > div') || target;
+    content.innerHTML = `<p>${escapeHtmlText(clean)}</p>`;
+    return doc.body.innerHTML;
+  } catch (_) {
+    return html;
+  }
 }
 
 /**
- * Deletes taskItem at targetIndex from a Note's HTML.
- */
-export function deleteTaskItemInHtml(html: string, targetIndex: number): string {
-  if (!html) return html;
-  try {
-    if (typeof document !== 'undefined') {
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      const allTaskNodes = Array.from(doc.querySelectorAll('li[data-type="taskItem"]'));
-      const nonEmptyNodes = allTaskNodes.filter((node) => {
-        const clone = node.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('input, label').forEach((el) => el.remove());
-        return (clone.textContent || '').trim().length > 0;
-      });
-
-      const target = nonEmptyNodes[targetIndex];
-      if (target) {
-        target.remove();
-        return doc.body.innerHTML;
-      }
-    }
-  } catch (_) {}
-  return html;
-}
-
-/**
- * Inserts a new unchecked taskItem at the end of Active items (before first completed item).
+ * Inserts a new unchecked taskItem at the top of the checklist.
  */
 export function addTaskItemToHtml(html: string, text: string): string {
   const cleanText = text.trim();
@@ -386,20 +404,15 @@ export function addTaskItemToHtml(html: string, text: string): string {
       li.setAttribute('data-checked', 'false');
       li.innerHTML = `<label><input type="checkbox"><span></span></label><div><p>${escapeHtmlText(cleanText)}</p></div>`;
 
-      const firstCompleted = list.querySelector('li[data-type="taskItem"][data-checked="true"]');
-      if (firstCompleted) {
-        list.insertBefore(li, firstCompleted);
-      } else {
-        list.appendChild(li);
-      }
+      list.insertBefore(li, list.firstChild);
 
       return doc.body.innerHTML;
     }
   } catch (_) {}
 
   const taskHtml = `<li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>${escapeHtmlText(cleanText)}</p></div></li>`;
-  if (html && html.includes('</ul>')) {
-    return html.replace('</ul>', `${taskHtml}</ul>`);
+  if (html && /<ul[^>]*data-type="taskList"[^>]*>/.test(html)) {
+    return html.replace(/(<ul[^>]*data-type="taskList"[^>]*>)/, `$1${taskHtml}`);
   }
   return `${html || '<h1>To-Do List</h1>'}<ul data-type="taskList">${taskHtml}</ul>`;
 }
@@ -562,7 +575,11 @@ export async function syncAllChecklistsToAndroidWidget(notes: Note[]): Promise<v
 }
 
 /**
- * Checks for any to-do items toggled, added, or deleted directly on the Android widget while the app was in the background.
+ * Applies to-do changes made on the Android widget that have NOT already reached the cloud
+ * (the widget uploads its own changes in the background and removes them from this queue).
+ *
+ * Call this only AFTER pulling the latest notes from the cloud, so the ops land on the newest
+ * version of each checklist. Tasks are matched by text, never by position alone.
  */
 export async function syncPendingWidgetToggles(
   notes: Note[],
@@ -575,90 +592,69 @@ export async function syncPendingWidgetToggles(
   if (!widgetPlugin) return;
 
   const modifiedHtmlMap = new Map<string, string>();
-  const latestTimestampMap = new Map<string, number>();
 
-  const resolveWorkingContent = (
-    noteId: string,
-    opTimestamp?: number
-  ): { id: string; content: string } | null => {
+  const resolveWorkingContent = (noteId: string): { id: string; content: string } | null => {
     const target =
       notes.find((n) => n.id === noteId) ||
       (noteId ? null : notes.find((n) => isChecklistNote(n)));
-    if (!target) return null;
-    // If cloud sync already pulled a newer version than this widget op, skip replaying stale op
-    if (opTimestamp && target.updatedAt && opTimestamp <= target.updatedAt) {
-      return null;
-    }
-    const currentHtml = modifiedHtmlMap.get(target.id) ?? target.content ?? '';
-    return { id: target.id, content: currentHtml };
+    if (!target || target.isTrash) return null;
+    return { id: target.id, content: modifiedHtmlMap.get(target.id) ?? target.content ?? '' };
   };
 
   try {
-    // 1. Unified chronological widget operations queue (toggle / delete / add / clear_completed)
     if (widgetPlugin.getPendingWidgetOps) {
       const opsRes = await widgetPlugin.getPendingWidgetOps();
       const ops = opsRes?.ops;
       if (Array.isArray(ops) && ops.length > 0) {
         for (const item of ops) {
-          const { op, noteId, itemIndex, checked, text, timestamp } = item;
-          const opTs = typeof timestamp === 'number' ? timestamp : Date.now();
-          const resolved = resolveWorkingContent(noteId || '', opTs);
+          const { op, noteId, itemIndex, itemText, checked, text } = item || {};
+          const resolved = resolveWorkingContent(noteId || '');
           if (!resolved) continue;
+          const hint = typeof itemIndex === 'number' ? itemIndex : undefined;
 
           let nextHtml = resolved.content;
-          if (op === 'toggle' && typeof itemIndex === 'number') {
-            nextHtml = toggleTaskItemInHtml(resolved.content, itemIndex, Boolean(checked));
-          } else if (op === 'delete' && typeof itemIndex === 'number') {
-            nextHtml = deleteTaskItemInHtml(resolved.content, itemIndex);
-          } else if (op === 'add' && typeof text === 'string' && text.trim()) {
+          if (op === 'add' && typeof text === 'string' && text.trim()) {
             nextHtml = addTaskItemToHtml(resolved.content, text);
+          } else if (typeof itemText !== 'string' || !itemText.trim()) {
+            // Legacy position-only op from an older widget build: unsafe to replay, skip it
+            continue;
+          } else if (op === 'toggle') {
+            nextHtml = toggleTaskItemInHtml(resolved.content, itemText, hint, Boolean(checked));
+          } else if (op === 'delete') {
+            nextHtml = deleteTaskItemInHtml(resolved.content, itemText, hint);
+          } else if (op === 'edit' && typeof text === 'string') {
+            nextHtml = editTaskItemInHtml(resolved.content, itemText, hint, text);
           }
           modifiedHtmlMap.set(resolved.id, nextHtml);
-          latestTimestampMap.set(resolved.id, Math.max(latestTimestampMap.get(resolved.id) || 0, opTs));
         }
       }
     }
 
-    // 2. Fallback: process legacy pending toggles/adds if any exist
+    // Legacy queues from older widget builds: position-only toggles are dropped (unsafe), adds are kept
     if (widgetPlugin.getPendingToggles) {
-      const res = await widgetPlugin.getPendingToggles();
-      const toggles = res?.toggles;
-      if (Array.isArray(toggles) && toggles.length > 0) {
-        for (const t of toggles) {
-          const opTs = typeof t.timestamp === 'number' ? t.timestamp : Date.now();
-          const resolved = resolveWorkingContent(t.noteId || '', opTs);
-          if (!resolved) continue;
-          const nextHtml = toggleTaskItemInHtml(resolved.content, t.itemIndex, Boolean(t.checked));
-          modifiedHtmlMap.set(resolved.id, nextHtml);
-          latestTimestampMap.set(resolved.id, Math.max(latestTimestampMap.get(resolved.id) || 0, opTs));
-        }
-      }
+      await widgetPlugin.getPendingToggles();
     }
-
     if (widgetPlugin.getPendingAdds) {
       const addsRes = await widgetPlugin.getPendingAdds();
       const adds = addsRes?.adds;
-      if (Array.isArray(adds) && adds.length > 0) {
+      if (Array.isArray(adds)) {
         for (const a of adds) {
-          if (!a.text || !a.text.trim()) continue;
-          const opTs = typeof a.timestamp === 'number' ? a.timestamp : Date.now();
-          const resolved = resolveWorkingContent(a.noteId || '', opTs);
+          if (!a?.text || !a.text.trim()) continue;
+          const resolved = resolveWorkingContent(a.noteId || '');
           if (!resolved) continue;
-          const nextHtml = addTaskItemToHtml(resolved.content, a.text);
-          modifiedHtmlMap.set(resolved.id, nextHtml);
-          latestTimestampMap.set(resolved.id, Math.max(latestTimestampMap.get(resolved.id) || 0, opTs));
+          modifiedHtmlMap.set(resolved.id, addTaskItemToHtml(resolved.content, a.text));
         }
       }
     }
 
-    // Apply all net content changes atomically per note using exact widget op timestamp
+    // Apply the net change per note as a fresh edit so it wins over (and uploads to) the cloud copy
     for (const [id, finalHtml] of modifiedHtmlMap.entries()) {
       const original = notes.find((n) => n.id === id);
       if (original && finalHtml !== original.content) {
         updateNote(id, {
           content: finalHtml,
           plainTextPreview: computeChecklistPreview(finalHtml),
-          updatedAt: latestTimestampMap.get(id) || Date.now(),
+          updatedAt: Math.max(Date.now(), (original.updatedAt || 0) + 1),
         });
       }
     }

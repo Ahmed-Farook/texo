@@ -25,6 +25,12 @@ import org.json.JSONObject;
 
 public class QuickAddTaskActivity extends AppCompatActivity {
 
+    public static final String EXTRA_MODE = "sheet_mode";
+    public static final String MODE_EDIT = "edit";
+
+    private boolean isEditMode = false;
+    private int editItemIndex = -1;
+    private String editItemText = "";
     private String noteId = "";
     private String noteTitle = "To-Do List";
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
@@ -42,6 +48,10 @@ public class QuickAddTaskActivity extends AppCompatActivity {
         noteId = getIntent().getStringExtra("note_id");
         noteTitle = getIntent().getStringExtra("note_title");
         appWidgetId = getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID);
+        isEditMode = MODE_EDIT.equals(getIntent().getStringExtra(EXTRA_MODE));
+        editItemIndex = getIntent().getIntExtra("item_index", -1);
+        editItemText = getIntent().getStringExtra("item_text");
+        if (editItemText == null) editItemText = "";
 
         SharedPreferences prefs = getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
 
@@ -79,7 +89,9 @@ public class QuickAddTaskActivity extends AppCompatActivity {
         }
         if (titleView != null) {
             titleView.setTextColor(Color.parseColor(isDark ? "#E8EEF3" : "#1C2B36"));
-            if (noteTitle != null && !noteTitle.isEmpty()) {
+            if (isEditMode) {
+                titleView.setText("Edit task");
+            } else if (noteTitle != null && !noteTitle.isEmpty()) {
                 titleView.setText("Add to " + noteTitle);
             }
         }
@@ -90,6 +102,11 @@ public class QuickAddTaskActivity extends AppCompatActivity {
             // Allow smooth word wrapping while keeping IME ActionDone button functional
             taskInput.setHorizontallyScrolling(false);
             taskInput.setMaxLines(5);
+            if (isEditMode) {
+                taskInput.setHint("Task");
+                taskInput.setText(editItemText);
+                taskInput.setSelection(taskInput.getText().length());
+            }
         }
         if (btnCancel != null) {
             btnCancel.setTextColor(Color.parseColor(isDark ? "#8AA0B4" : "#5A6E82"));
@@ -137,107 +154,27 @@ public class QuickAddTaskActivity extends AppCompatActivity {
         }
     }
 
-    private JSONArray insertAtEndOfActive(JSONArray source, JSONObject newItem) {
-        JSONArray result = new JSONArray();
-        boolean inserted = false;
-        try {
-            if (source != null) {
-                for (int i = 0; i < source.length(); i++) {
-                    JSONObject it = source.getJSONObject(i);
-                    if (!inserted && it.optBoolean("checked", false)) {
-                        result.put(newItem);
-                        inserted = true;
-                    }
-                    result.put(it);
-                }
-            }
-            if (!inserted) {
-                result.put(newItem);
-            }
-        } catch (Exception e) {
-            result.put(newItem);
-        }
-        return result;
-    }
-
     private void addTaskAndDismiss(String text) {
         try {
-            SharedPreferences prefs = getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-            SharedPreferences.Editor editor = prefs.edit();
-
-            JSONObject newItem = new JSONObject();
-            newItem.put("text", text);
-            newItem.put("checked", false);
-
-            // 1. Insert at end of active items in KEY_ALL_CHECKLISTS_JSON
-            String allJson = prefs.getString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, "[]");
-            JSONArray arr = new JSONArray(allJson);
-            boolean addedToAll = false;
-            String resolvedNoteId = noteId != null ? noteId : "";
-
-            long now = System.currentTimeMillis();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject noteObj = arr.getJSONObject(i);
-                String objId = noteObj.optString("id", "");
-                if (objId.equals(resolvedNoteId) || resolvedNoteId.isEmpty()) {
-                    resolvedNoteId = objId;
-                    JSONArray itemsArr = noteObj.optJSONArray("items");
-                    noteObj.put("items", insertAtEndOfActive(itemsArr, newItem));
-                    noteObj.put("updatedAt", now);
-                    addedToAll = true;
-                    break;
+            String resolvedNoteId;
+            if (isEditMode) {
+                if (text.equals(editItemText.trim())) {
+                    finishWithoutAnimation();
+                    return;
                 }
-            }
-
-            if (addedToAll) {
-                editor.putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, arr.toString());
-            }
-
-            // 2. Also insert into fallback KEY_ITEMS_JSON
-            String singleJson = prefs.getString(TodoWidget.KEY_ITEMS_JSON, "[]");
-            try {
-                JSONArray singleArr = new JSONArray(singleJson);
-                editor.putString(TodoWidget.KEY_ITEMS_JSON, insertAtEndOfActive(singleArr, newItem).toString());
-            } catch (Exception ignored) {}
-
-            // 3. Record chronological widget add op
-            String opsStr = prefs.getString(TodoWidget.KEY_PENDING_WIDGET_OPS, "[]");
-            JSONArray ops;
-            try {
-                ops = new JSONArray(opsStr);
-            } catch (Exception e) {
-                ops = new JSONArray();
-            }
-            JSONObject addOp = new JSONObject();
-            addOp.put("op", "add");
-            addOp.put("noteId", resolvedNoteId);
-            addOp.put("text", text);
-            addOp.put("timestamp", now);
-            ops.put(addOp);
-            editor.putString(TodoWidget.KEY_PENDING_WIDGET_OPS, ops.toString());
-
-            editor.apply();
-
-            // 4. Refresh widget list immediately
-            AppWidgetManager appWidgetManager = AppWidgetManager.getInstance(this);
-            if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_todo_listview);
+                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "edit", editItemIndex, editItemText, text);
             } else {
-                ComponentName thisWidget = new ComponentName(this, TodoWidget.class);
-                int[] ids = appWidgetManager.getAppWidgetIds(thisWidget);
-                if (ids != null && ids.length > 0) {
-                    appWidgetManager.notifyAppWidgetViewDataChanged(ids, R.id.widget_todo_listview);
-                }
+                // New tasks are inserted at the top of the checklist
+                resolvedNoteId = WidgetTaskOps.applyLocalAndRecord(this, noteId, "add", -1, null, text);
             }
 
-            // 5. Immediately sync this task addition to cloud in background via TodoWidget receiver
+            // Immediately sync this change to the cloud in background via TodoWidget receiver
             if (resolvedNoteId != null && !resolvedNoteId.isEmpty()) {
                 Intent syncIntent = new Intent(this, TodoWidget.class);
                 syncIntent.setAction(TodoWidget.ACTION_SYNC_CLOUD);
                 syncIntent.putExtra("note_id", resolvedNoteId);
                 sendBroadcast(syncIntent);
             }
-
         } catch (Exception e) {
             e.printStackTrace();
         }

@@ -8,17 +8,15 @@
     android:paddingStart="2dp"
     android:paddingEnd="0dp">
 
-    <!-- Left & Middle: Checkbox + Task Text (Tap to check off / untick) -->
-    <LinearLayout
+    <!-- Left: Checkbox (tap to check off / untick) — padded for a comfortable touch target -->
+    <FrameLayout
         android:id="@+id/widget_todo_item_toggle_area"
-        android:layout_width="0dp"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="horizontal"
-        android:gravity="top"
+        android:layout_gravity="top"
         android:paddingTop="6dp"
         android:paddingBottom="6dp"
-        android:paddingEnd="6dp"
+        android:paddingEnd="10dp"
         android:clickable="true"
         android:focusable="true">
 
@@ -27,22 +25,29 @@
             android:layout_width="20dp"
             android:layout_height="20dp"
             android:layout_marginTop="1dp"
-            android:layout_marginEnd="10dp"
             android:src="@drawable/widget_checkbox_unchecked"
             android:contentDescription="Toggle task" />
+    </FrameLayout>
 
-        <TextView
-            android:id="@+id/widget_todo_item_text"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Task item"
-            android:textColor="#1C2B36"
-            android:textSize="13.5sp"
-            android:lineSpacingExtra="2dp"
-            android:maxLines="3"
-            android:ellipsize="end" />
-    </LinearLayout>
+    <!-- Middle: Task text (tap to edit the task) -->
+    <TextView
+        android:id="@+id/widget_todo_item_text"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:layout_gravity="top"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:paddingEnd="6dp"
+        android:text="Task item"
+        android:textColor="#1C2B36"
+        android:textSize="13.5sp"
+        android:lineSpacingExtra="2dp"
+        android:maxLines="3"
+        android:ellipsize="end"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="Edit task" />
 
     <!-- Right: Delete (×) button directly inside widget row -->
     <ImageView

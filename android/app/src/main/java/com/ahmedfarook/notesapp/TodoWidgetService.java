@@ -135,18 +135,29 @@ public class TodoWidgetService extends RemoteViewsService {
             }
             views.setInt(R.id.widget_todo_item_delete, "setColorFilter", WidgetAppearance.secondaryTextColor(isLightFg));
 
-            // Fill-in intent for Toggle (clicking checkbox or task text)
+            // Fill-in intent for Toggle (tapping the checkbox)
             Intent toggleFillIn = new Intent();
             toggleFillIn.putExtra("widget_action", "toggle");
             toggleFillIn.putExtra("item_index", position);
+            toggleFillIn.putExtra("item_text", item.text);
             toggleFillIn.putExtra("note_id", mNoteId);
             toggleFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             views.setOnClickFillInIntent(R.id.widget_todo_item_toggle_area, toggleFillIn);
+
+            // Fill-in intent for Edit (tapping the task text opens the edit sheet)
+            Intent editFillIn = new Intent();
+            editFillIn.putExtra("widget_action", "edit");
+            editFillIn.putExtra("item_index", position);
+            editFillIn.putExtra("item_text", item.text);
+            editFillIn.putExtra("note_id", mNoteId);
+            editFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
+            views.setOnClickFillInIntent(R.id.widget_todo_item_text, editFillIn);
 
             // Fill-in intent for Delete (clicking × button on the right)
             Intent deleteFillIn = new Intent();
             deleteFillIn.putExtra("widget_action", "delete");
             deleteFillIn.putExtra("item_index", position);
+            deleteFillIn.putExtra("item_text", item.text);
             deleteFillIn.putExtra("note_id", mNoteId);
             deleteFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
             views.setOnClickFillInIntent(R.id.widget_todo_item_delete, deleteFillIn);
