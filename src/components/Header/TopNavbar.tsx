@@ -11,7 +11,6 @@ import {
   ChevronLeft,
   Settings,
   Cloud,
-  Trash2,
   Folder,
   ChevronDown,
   Lock,
@@ -25,6 +24,7 @@ import { useNotes } from '../../store/NotesContext';
 import { useAuth } from '../../store/AuthContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { TexoMark } from '../common/TexoMark';
+import { NoteMenu } from './NoteMenu';
 import { LockNoteModal } from '../common/LockNoteModal';
 import { ShareNoteModal } from '../Share/ShareNoteModal';
 
@@ -33,11 +33,15 @@ interface TopNavbarProps {
   onFormatClick?: () => void;
   onOpenSettings?: () => void;
   hasUpdate?: boolean;
+  isNoteMenuOpen: boolean;
+  onNoteMenuOpenChange: (open: boolean) => void;
 }
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({
   onOpenSettings,
   hasUpdate,
+  isNoteMenuOpen,
+  onNoteMenuOpenChange,
 }) => {
   const {
     toggleSidebar,
@@ -116,6 +120,22 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   }, [showExportMenu, showLockMenu]);
 
   const noteToExport = activeNote;
+  // Inside a note on a phone, every action lives in the NoteMenu instead of a row of icons
+  const inMobileNote = mobileView === 'editor';
+  const hideInMobileNote = inMobileNote ? 'max-md:hidden' : '';
+
+  const openLockModal = (mode: 'lock' | 'unlock' | 'remove') => {
+    setLockModalMode(mode);
+    setIsLockModalOpen(true);
+  };
+
+  const handleLockClick = () => {
+    if (!activeNote) return;
+    triggerHaptic();
+    if (!activeNote.isLocked) openLockModal('lock');
+    else if (unlockedNoteIds.has(activeNote.id)) setShowLockMenu((prev) => !prev);
+    else openLockModal('unlock');
+  };
 
   return (
     <header className="min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40">
@@ -229,13 +249,13 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           type="button"
           onClick={() => importInputRef.current?.click()}
           title="Import Notes (.txt, .md, .zip)"
-          className="p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95"
+          className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
         >
           <Upload size={17} />
         </button>
 
         {/* Export dropdown */}
-        <div className="relative" ref={exportRef}>
+        <div className={`relative ${hideInMobileNote}`} ref={exportRef}>
           <button
             type="button"
             onClick={(e) => {
@@ -324,7 +344,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               setIsShareModalOpen(true);
             }}
             title="Share read-only public web link"
-            className="p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95"
+            className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
           >
             <Share2 size={17} />
           </button>
@@ -332,21 +352,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
 
         {/* Lock Note with Password */}
         {activeNote && !activeNote.isTrash && !isSharedPreview && (
-          <div className="relative" ref={lockMenuRef}>
+          <div className={`relative ${hideInMobileNote}`} ref={lockMenuRef}>
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic();
-                if (!activeNote.isLocked) {
-                  setLockModalMode('lock');
-                  setIsLockModalOpen(true);
-                } else if (unlockedNoteIds.has(activeNote.id)) {
-                  setShowLockMenu((prev) => !prev);
-                } else {
-                  setLockModalMode('unlock');
-                  setIsLockModalOpen(true);
-                }
-              }}
+              onClick={handleLockClick}
               title={
                 !activeNote.isLocked
                   ? 'Lock note with password'
@@ -417,7 +426,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               ? `Cloud Sync & Account (${user.email}) • Status: ${syncStatus}`
               : 'Sign in to Sync with Cloud'
           }
-          className={`flex items-center space-x-1 p-1.5 rounded-md transition-colors active:scale-95 ${
+          className={`${hideInMobileNote} flex items-center space-x-1 p-1.5 rounded-md transition-colors active:scale-95 ${
             user
               ? syncStatus === 'error'
                 ? 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30'
@@ -445,12 +454,12 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         <button
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95"
+          className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
         >
           {theme === 'dark' ? <Sun size={17} className="text-yellow-400" /> : <Moon size={17} />}
         </button>
 
-        {/* Settings (updates, widgets, account). On phones it gives way to Delete inside a note. */}
+        {/* Settings (updates, widgets, account) */}
         <button
           type="button"
           onClick={() => {
@@ -460,7 +469,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           title={hasUpdate ? 'Settings (update available)' : 'Settings'}
           aria-label={hasUpdate ? 'Settings, update available' : 'Settings'}
           className={`relative p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95 ${
-            mobileView === 'editor' ? 'hidden md:block' : ''
+            hideInMobileNote
           }`}
         >
           <Settings size={17} />
@@ -471,19 +480,42 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
 
         <div className="hidden md:block h-4 w-px bg-neutral-300 dark:bg-neutral-700 mx-0.5" />
 
-        {/* Mobile: Delete button inside a note */}
-        {mobileView === 'editor' && activeNote && !isSharedPreview && (
-          <button
-            onClick={() => {
+        {inMobileNote && activeNote && (
+          <NoteMenu
+            note={activeNote}
+            isOpen={isNoteMenuOpen}
+            onOpenChange={onNoteMenuOpenChange}
+            isSharedPreview={isSharedPreview}
+            isUnlocked={unlockedNoteIds.has(activeNote.id)}
+            isDark={theme === 'dark'}
+            syncLabel={
+              !user
+                ? 'Sign in to sync'
+                : syncStatus === 'syncing'
+                ? 'Syncing...'
+                : syncStatus === 'synced'
+                ? 'Synced'
+                : syncStatus === 'offline'
+                ? 'Offline'
+                : 'Sync problem'
+            }
+            hasSyncProblem={Boolean(user) && syncStatus === 'error'}
+            onShare={() => setIsShareModalOpen(true)}
+            onExport={(format) => exportCurrentNote(format, activeNote)}
+            onLock={() => openLockModal(activeNote.isLocked ? 'unlock' : 'lock')}
+            onRelock={() => relockNote(activeNote.id)}
+            onRemoveLock={() => openLockModal('remove')}
+            onSync={() => {
+              if (user) syncWithCloud(true, true);
+              openAuthModal();
+            }}
+            onToggleTheme={toggleTheme}
+            onDelete={() => {
               deleteNote(activeNote.id);
               setActiveNoteId(null);
               setMobileView('list');
             }}
-            title="Delete Note"
-            className="md:hidden flex items-center justify-center p-1.5 rounded-md text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 active:scale-95 transition-colors duration-150 outline-none focus:outline-none focus:ring-0"
-          >
-            <Trash2 size={17} />
-          </button>
+          />
         )}
 
         {/* Desktop New Note Button (greyed out when in Recently Deleted) */}

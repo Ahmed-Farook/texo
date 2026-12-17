@@ -15,7 +15,7 @@ export interface WidgetAppearanceConfig {
 
 /** Must match WidgetAppearance.java */
 export const WIDGET_COLORS: { id: WidgetColor; label: string; background: string; text: string }[] = [
-  { id: 'indigo', label: 'Indigo', background: '#213A50', text: '#F2F6FA' },
+  { id: 'indigo', label: 'Indigo', background: '#16202A', text: '#F2F6FA' },
   { id: 'parchment', label: 'Parchment', background: '#FAF6EF', text: '#1C2B36' },
 ];
 

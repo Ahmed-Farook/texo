@@ -48,6 +48,9 @@ export const Layout: React.FC = () => {
   const [settingsView, setSettingsView] = useState<null | 'main' | 'widgets'>(null);
   const settingsViewRef = useRef(settingsView);
   settingsViewRef.current = settingsView;
+  const [isNoteMenuOpen, setIsNoteMenuOpen] = useState(false);
+  const isNoteMenuOpenRef = useRef(isNoteMenuOpen);
+  isNoteMenuOpenRef.current = isNoteMenuOpen;
 
   // Desktop Resizable Notes List Width (persisted to localStorage)
   const [notesListWidth, setNotesListWidth] = useState<number>(() => {
@@ -144,6 +147,12 @@ export const Layout: React.FC = () => {
 
     const setupListener = async () => {
       listenerHandle = await CapApp.addListener('backButton', () => {
+        // -2. Close the note menu if open
+        if (isNoteMenuOpenRef.current) {
+          setIsNoteMenuOpen(false);
+          return;
+        }
+
         // -1. If viewing shared preview note, dismiss preview cleanly
         if (sharedPreviewNoteRef.current) {
           dismissSharedPreview();
@@ -239,6 +248,10 @@ export const Layout: React.FC = () => {
 
       // Escape key: close active note & deselect across Mac, Windows, and Web
       if (e.key === 'Escape') {
+        if (isNoteMenuOpenRef.current) {
+          setIsNoteMenuOpen(false);
+          return;
+        }
         if (isAuthModalOpenRef.current) return;
         if (settingsViewRef.current) {
           setSettingsView(settingsViewRef.current === 'widgets' ? 'main' : null);
@@ -308,6 +321,8 @@ export const Layout: React.FC = () => {
         onToggleChecklist={handleToggleChecklist}
         onFormatClick={() => setShowFormatToolbar(prev => !prev)}
         onOpenSettings={() => setSettingsView('main')}
+        isNoteMenuOpen={isNoteMenuOpen}
+        onNoteMenuOpenChange={setIsNoteMenuOpen}
         hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
       />
 

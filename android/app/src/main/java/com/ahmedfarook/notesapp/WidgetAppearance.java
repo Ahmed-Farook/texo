@@ -74,7 +74,7 @@ public final class WidgetAppearance {
         int alpha = Math.round(getOpacity(context) * 2.55f);
         views.setViewVisibility(fillViewId, alpha <= 0 ? View.INVISIBLE : View.VISIBLE);
         views.setInt(fillViewId, "setColorFilter",
-                Color.parseColor(isLightForeground(context) ? "#213A50" : "#FAF6EF"));
+                Color.parseColor(isLightForeground(context) ? "#16202A" : "#FAF6EF"));
         views.setInt(fillViewId, "setImageAlpha", alpha);
     }
 }
