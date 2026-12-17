@@ -8,17 +8,10 @@ import {
   Loader2,
   AlertCircle,
   CheckCircle2,
-  Sparkles,
   ShieldCheck,
   KeyRound,
-  Key,
-  Trash2,
-  ChevronDown,
   RefreshCw,
-  SlidersHorizontal,
 } from 'lucide-react';
-import { Capacitor } from '@capacitor/core';
-import { WidgetSettingsModal } from '../Widget/WidgetSettingsModal';
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
@@ -34,8 +27,6 @@ export const AuthModal: React.FC = () => {
     signOut,
     isKeyUnlocked,
     unlockWithPassword,
-    changePassword,
-    deleteAccount,
     syncStatus,
   } = useAuth();
   const { syncWithCloud } = useNotes();
@@ -48,20 +39,7 @@ export const AuthModal: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Change Password state
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmNewPassword, setConfirmNewPassword] = useState('');
-
-  // Delete Account confirmation state
-  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
-  const [isWidgetSettingsOpen, setIsWidgetSettingsOpen] = useState(false);
-
-  if (!isAuthModalOpen) {
-    return isWidgetSettingsOpen ? (
-      <WidgetSettingsModal isOpen={isWidgetSettingsOpen} onClose={() => setIsWidgetSettingsOpen(false)} />
-    ) : null;
-  }
+  if (!isAuthModalOpen) return null;
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,62 +106,6 @@ export const AuthModal: React.FC = () => {
     await signOut();
     setIsLoading(false);
     closeAuthModal();
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
-    setSuccessMsg(null);
-
-    if (!newPassword) {
-      setErrorMsg('Please enter a new password.');
-      return;
-    }
-    if (newPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmNewPassword) {
-      setErrorMsg('Passwords do not match.');
-      return;
-    }
-
-    triggerHaptic();
-    setIsLoading(true);
-    try {
-      const { error } = await changePassword(newPassword);
-      if (error) {
-        setErrorMsg(error.message);
-      } else {
-        setSuccessMsg('Password updated successfully!');
-        setNewPassword('');
-        setConfirmNewPassword('');
-        setIsChangingPassword(false);
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to update password.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleDeleteAccount = async () => {
-    triggerHaptic();
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const { error } = await deleteAccount();
-      if (error) {
-        setErrorMsg(error.message);
-      } else {
-        setIsConfirmingDelete(false);
-        closeAuthModal();
-      }
-    } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to delete account.');
-    } finally {
-      setIsLoading(false);
-    }
   };
 
   const modalContent = (
@@ -332,107 +254,15 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Change Password Collapsible Section */}
-              <div className="border border-neutral-200 dark:border-neutral-800 rounded-xl overflow-hidden text-left bg-black/[0.02] dark:bg-white/[0.02]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsChangingPassword(!isChangingPassword);
-                    setErrorMsg(null);
-                    setSuccessMsg(null);
-                  }}
-                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold hover:bg-black/[0.03] dark:hover:bg-white/[0.04] transition-colors"
-                >
-                  <div className="flex items-center space-x-2">
-                    <Key size={14} className="text-neutral-500" />
-                    <span>Change Password</span>
-                  </div>
-                  <ChevronDown
-                    size={14}
-                    className={`text-neutral-400 transition-transform ${isChangingPassword ? 'rotate-180' : ''}`}
-                  />
-                </button>
-                {isChangingPassword && (
-                  <form onSubmit={handleChangePassword} className="p-3 pt-1 border-t border-neutral-200 dark:border-neutral-800 space-y-2.5">
-                    <input
-                      type="password"
-                      required
-                      placeholder="New password (min 6 characters)"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
-                    />
-                    <input
-                      type="password"
-                      required
-                      placeholder="Confirm new password"
-                      value={confirmNewPassword}
-                      onChange={(e) => setConfirmNewPassword(e.target.value)}
-                      className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isLoading}
-                      className="w-full py-1.5 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center space-x-1"
-                    >
-                      {isLoading ? <Loader2 size={13} className="animate-spin" /> : <span>Update Password</span>}
-                    </button>
-                  </form>
-                )}
-              </div>
+              <p className="text-[11px] text-neutral-400">Password and account deletion are in Settings.</p>
 
-              {/* Action Buttons: Sign Out and Delete Account */}
-              {!isConfirmingDelete ? (
-                <div className="space-y-2 pt-1">
-                  <button
-                    onClick={handleSignOut}
-                    disabled={isLoading}
-                    className="w-full py-2 px-4 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors disabled:opacity-50"
-                  >
-                    {isLoading ? 'Signing Out...' : 'Sign Out'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsConfirmingDelete(true);
-                      setErrorMsg(null);
-                    }}
-                    className="w-full py-2 px-4 rounded-xl text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/20 text-xs font-semibold transition-colors flex items-center justify-center space-x-1.5"
-                  >
-                    <Trash2 size={13} />
-                    <span>Delete Account</span>
-                  </button>
-                </div>
-              ) : (
-                /* Delete Account Confirmation Dialog */
-                <div className="p-3.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-xl space-y-2.5 text-left animate-in fade-in duration-150">
-                  <div className="flex items-center space-x-1.5 text-xs font-semibold text-red-700 dark:text-red-300">
-                    <Trash2 size={15} />
-                    <span>Permanently Delete Account?</span>
-                  </div>
-                  <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
-                    This will permanently delete all your encrypted notes and folders from the cloud server and sign you out. This action cannot be undone.
-                  </p>
-                  <div className="flex items-center space-x-2 pt-1">
-                    <button
-                      type="button"
-                      disabled={isLoading}
-                      onClick={handleDeleteAccount}
-                      className="flex-1 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center space-x-1 disabled:opacity-50"
-                    >
-                      {isLoading ? <Loader2 size={13} className="animate-spin" /> : <span>Yes, Delete Account</span>}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isLoading}
-                      onClick={() => setIsConfirmingDelete(false)}
-                      className="px-3 py-1.5 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
-              )}
+              <button
+                onClick={handleSignOut}
+                disabled={isLoading}
+                className="w-full py-2 px-4 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors disabled:opacity-50"
+              >
+                {isLoading ? 'Signing Out...' : 'Sign Out'}
+              </button>
             </div>
           ) : (
             /* Sign in / Sign up form */
@@ -559,20 +389,6 @@ export const AuthModal: React.FC = () => {
             </>
           )}
 
-          {Capacitor.isNativePlatform() && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic();
-                closeAuthModal();
-                setIsWidgetSettingsOpen(true);
-              }}
-              className="w-full py-2.5 px-3.5 rounded-xl border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/70 dark:bg-[#1C2733] hover:bg-[#E5DCCB] dark:hover:bg-[#223344] text-xs font-semibold flex items-center justify-center space-x-2 transition-colors"
-            >
-              <SlidersHorizontal size={14} className="text-[#213A50] dark:text-[#7EAAD0]" />
-              <span>Customize Home Screen Widgets</span>
-            </button>
-          )}
         </div>
       </div>
     </div>

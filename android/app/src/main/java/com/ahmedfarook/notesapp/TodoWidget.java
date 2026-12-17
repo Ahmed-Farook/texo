@@ -20,6 +20,8 @@ public class TodoWidget extends AppWidgetProvider {
 
     public static final String ACTION_TOGGLE_TODO = "com.ahmedfarook.notesapp.ACTION_TOGGLE_TODO";
     public static final String ACTION_SYNC_CLOUD = "com.ahmedfarook.notesapp.ACTION_SYNC_CLOUD";
+    /** Same value as RemoteViews.EXTRA_CHECKED (API 31), which the system adds to checkbox taps. */
+    static final String EXTRA_CHECKED = "android.widget.extra.CHECKED";
     public static final String PREFS_NAME = "texo_widget_prefs";
     public static final String KEY_NOTE_ID = "widget_note_id";
     public static final String KEY_NOTE_TITLE = "widget_note_title";
@@ -63,10 +65,20 @@ public class TodoWidget extends AppWidgetProvider {
             }
 
             String opType = "delete".equals(widgetAction) ? "delete" : "toggle";
-            String resolvedId = WidgetTaskOps.applyLocalAndRecord(context, noteId, opType, itemIndex, itemId, itemText, null);
+            // Android 12+: the checkbox already flipped on screen and tells us the state it flipped to
+            Boolean desiredChecked = "toggle".equals(opType) && intent.hasExtra(EXTRA_CHECKED)
+                    ? (Boolean) intent.getBooleanExtra(EXTRA_CHECKED, false)
+                    : null;
+            String resolvedId = WidgetTaskOps.applyLocalAndRecord(
+                    context, noteId, opType, itemIndex, itemId, itemText, null, desiredChecked);
             if (resolvedId != null && !resolvedId.isEmpty()) {
-                PendingResult pendingResult = goAsync();
-                WidgetCloudSyncHelper.enqueueCloudSyncAsync(context, resolvedId, pendingResult);
+                // Taps arrive as foreground broadcasts, which must finish within 10 s. Hand the network
+                // sync to a normal background broadcast (60 s) so a slow connection can't time out.
+                WidgetCloudSyncHelper.markDirtyNote(context, resolvedId);
+                Intent syncIntent = new Intent(context, TodoWidget.class);
+                syncIntent.setAction(ACTION_SYNC_CLOUD);
+                syncIntent.putExtra("note_id", resolvedId);
+                context.sendBroadcast(syncIntent);
             }
         } else if (ACTION_SYNC_CLOUD.equals(action)) {
             String noteId = intent.getStringExtra("note_id");
@@ -223,13 +235,17 @@ public class TodoWidget extends AppWidgetProvider {
         // PendingIntent template for per-row Toggle and Delete buttons inside ListView
         Intent rowActionIntent = new Intent(context, TodoWidget.class);
         rowActionIntent.setAction(ACTION_TOGGLE_TODO);
+        // Without this the tap waits in the background queue, which is slow when the app isn't running
+        rowActionIntent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
         rowActionIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
 
         int templateFlags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             templateFlags |= PendingIntent.FLAG_MUTABLE;
         }
-        PendingIntent rowActionPending = PendingIntent.getBroadcast(context, appWidgetId, rowActionIntent, templateFlags);
+        // Offset request code: FLAG_UPDATE_CURRENT only swaps extras, so reusing the code from older versions
+        // would keep their PendingIntent without the foreground flag
+        PendingIntent rowActionPending = PendingIntent.getBroadcast(context, 500000 + appWidgetId, rowActionIntent, templateFlags);
         views.setPendingIntentTemplate(R.id.widget_todo_listview, rowActionPending);
 
         appWidgetManager.updateAppWidget(appWidgetId, views);

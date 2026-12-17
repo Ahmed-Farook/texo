@@ -373,6 +373,22 @@ function erasePartOfStroke(
   return resultingStrokes;
 }
 
+/** Vertical extent of a stroke, cached per points array (committed strokes are never mutated). */
+const strokeExtentCache = new WeakMap<InNotePoint[], { top: number; bottom: number }>();
+function strokeExtent(stroke: InNoteStroke): { top: number; bottom: number } {
+  const cached = strokeExtentCache.get(stroke.points);
+  if (cached) return cached;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (const p of stroke.points) {
+    if (p.y < top) top = p.y;
+    if (p.y > bottom) bottom = p.y;
+  }
+  const extent = { top, bottom };
+  strokeExtentCache.set(stroke.points, extent);
+  return extent;
+}
+
 export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
   noteId,
   theme = 'light',
@@ -390,6 +406,18 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
   clearTrigger,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Endless page: in pen mode the spacer keeps blank paper below whatever is on screen, and the
+  // canvas is only a window (about two screens tall) that follows the scroll position. A canvas as
+  // tall as the page would run out of memory on phones.
+  const spacerRef = useRef<HTMLDivElement | null>(null);
+  const pageHeightRef = useRef(0);
+  const canvasTopRef = useRef(0);
+  const isPenModeRef = useRef(isPenMode);
+  isPenModeRef.current = isPenMode;
+  const stylusOnlyRef = useRef(stylusOnly);
+  stylusOnlyRef.current = stylusOnly;
+  const lastPointerTypeRef = useRef('');
 
   const [strokes, setStrokes] = useState<InNoteStroke[]>([]);
   // Snapshot history stacks for reliable Undo/Redo across draw, erase, lasso move/resize/delete
@@ -502,7 +530,10 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
     ctx.clearRect(0, 0, width, height);
 
     const dpr = window.devicePixelRatio || 1;
-    ctx.scale(dpr, dpr);
+    // Strokes use page coordinates; the canvas shows the part starting at canvasTop
+    const viewTop = canvasTopRef.current;
+    const viewBottom = viewTop + height / dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, -viewTop * dpr);
 
     const allStrokes = currentStrokeRef.current
       ? [...strokesRef.current, currentStrokeRef.current]
@@ -510,6 +541,11 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
 
     for (const stroke of allStrokes) {
       if (stroke.points.length === 0) continue;
+      if (stroke !== currentStrokeRef.current) {
+        const extent = strokeExtent(stroke);
+        const pad = stroke.size * 2.8;
+        if (extent.bottom + pad < viewTop || extent.top - pad > viewBottom) continue;
+      }
 
       ctx.save();
       ctx.lineCap = 'round';
@@ -596,105 +632,183 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
     }
   }, [theme]);
 
-  // Sync canvas dimensions with parent content wrapper (with Retina/High-DPI)
-  const resizeCanvas = useCallback(() => {
+  // Grow the page when needed and keep the canvas window over the visible part of it
+  const layoutCanvas = useCallback(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
-    const parent = canvas.parentElement;
-    if (!parent) return;
+    const parent = canvas?.parentElement;
+    if (!canvas || !parent) return;
 
-    const rect = parent.getBoundingClientRect();
-    const scrollH = parent.scrollHeight;
-    const dpr = window.devicePixelRatio || 1;
+    const parentRect = parent.getBoundingClientRect();
+    const scroller = canvas.closest('.overflow-y-auto') as HTMLElement | null;
+    const viewH = scroller ? scroller.clientHeight : window.innerHeight;
+    if (parentRect.width === 0 || viewH === 0) return; // hidden (the other responsive layout)
 
-    let maxStrokeY = 0;
+    const visTop = scroller ? scroller.getBoundingClientRect().top - parentRect.top : 0;
+    const visBottom = visTop + viewH;
+
+    let inkBottom = 0;
     for (const stroke of strokesRef.current) {
-      for (const pt of stroke.points) {
-        if (pt.y > maxStrokeY) maxStrokeY = pt.y;
-      }
+      if (stroke.points.length > 0) inkBottom = Math.max(inkBottom, strokeExtent(stroke).bottom);
     }
 
-    const width = Math.max(300, Math.floor(rect.width));
-    const targetHeight = maxStrokeY > 0 ? Math.max(rect.height, maxStrokeY + 60) : rect.height;
-    const height = Math.max(140, Math.floor(targetHeight));
+    let page = Math.max(140, parentRect.height, inkBottom > 0 ? inkBottom + 60 : 0);
+    if (isPenModeRef.current) {
+      page = Math.max(page, pageHeightRef.current, inkBottom + viewH);
+      // Add paper well before the end comes into view, so there is never an edge to reach
+      if (page < visBottom + viewH * 0.75) page = visBottom + viewH * 1.5;
+    }
+    page = Math.ceil(page);
+    pageHeightRef.current = page;
+    if (spacerRef.current) {
+      spacerRef.current.style.height = isPenModeRef.current ? `${page}px` : '0px';
+    }
 
-    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(300, Math.floor(parentRect.width));
+    const height = Math.min(page, Math.ceil(viewH * 2));
+    const pxWidth = Math.round(width * dpr);
+    const pxHeight = Math.round(height * dpr);
+    const resized = canvas.width !== pxWidth || canvas.height !== pxHeight;
+
+    const top = canvasTopRef.current;
+    const margin = viewH * 0.2;
+    const exposed =
+      (visTop - margin < top && top > 0) ||
+      (visBottom + margin > top + height && top + height < page) ||
+      top + height > page;
+
+    if (!resized && !exposed) return;
+
+    const nextTop = Math.max(0, Math.min(page - height, Math.round(visTop - (height - viewH) / 2)));
+    if (!resized && nextTop === top) return;
+    canvasTopRef.current = nextTop;
+    canvas.style.top = `${nextTop}px`;
+    if (resized) {
+      canvas.width = pxWidth;
+      canvas.height = pxHeight;
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      redrawCanvas();
     }
+    redrawCanvas();
   }, [redrawCanvas]);
 
+  // Entering/leaving pen mode or opening another note starts from a fresh page length
   useEffect(() => {
-    resizeCanvas();
-  }, [noteId, resizeCanvas]);
+    pageHeightRef.current = 0;
+    layoutCanvas();
+  }, [noteId, isPenMode, layoutCanvas]);
 
   useEffect(() => {
-    resizeCanvas();
     const canvas = canvasRef.current;
-    if (!canvas || !canvas.parentElement) return;
+    const parent = canvas?.parentElement;
+    if (!canvas || !parent) return;
+    const scroller = canvas.closest('.overflow-y-auto');
 
-    const resizeObserver = new ResizeObserver(() => {
-      resizeCanvas();
-    });
-
-    resizeObserver.observe(canvas.parentElement);
-    window.addEventListener('resize', resizeCanvas);
+    const resizeObserver = new ResizeObserver(() => layoutCanvas());
+    resizeObserver.observe(parent);
+    if (scroller) resizeObserver.observe(scroller);
+    scroller?.addEventListener('scroll', layoutCanvas, { passive: true });
+    window.addEventListener('resize', layoutCanvas);
 
     return () => {
       resizeObserver.disconnect();
-      window.removeEventListener('resize', resizeCanvas);
+      scroller?.removeEventListener('scroll', layoutCanvas);
+      window.removeEventListener('resize', layoutCanvas);
     };
-  }, [resizeCanvas]);
+  }, [layoutCanvas]);
 
   useEffect(() => {
+    layoutCanvas();
     redrawCanvas();
-  }, [strokes, redrawCanvas]);
+  }, [strokes, layoutCanvas, redrawCanvas]);
 
-  // Native non-passive touch listeners: prevent scrolling on 1 finger while allowing 2-finger scroll
+  /** Screen position → page coordinates (the same ones strokes are stored in). */
+  const toPagePoint = (clientX: number, clientY: number) => {
+    const rect = canvasRef.current!.parentElement!.getBoundingClientRect();
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  };
+
+  // Native non-passive touch listeners: one finger draws, two fingers scroll. In S Pen / stylus-only
+  // mode one finger scrolls too. Scrolling keeps gliding after the fingers lift.
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const scroller = canvas.closest('.overflow-y-auto') as HTMLElement | null;
+
+    let velocity = 0; // px per ms
+    let lastMoveTime = 0;
+    let glideFrame = 0;
+
+    const stopGlide = () => {
+      if (glideFrame) cancelAnimationFrame(glideFrame);
+      glideFrame = 0;
+    };
+
+    const startGlide = () => {
+      if (!scroller || Math.abs(velocity) < 0.1) return;
+      let prev = performance.now();
+      const step = (now: number) => {
+        const dt = Math.min(40, now - prev);
+        prev = now;
+        scroller.scrollTop -= velocity * dt;
+        layoutCanvas(); // grow the page now rather than on the next scroll event
+        velocity *= Math.pow(0.996, dt);
+        glideFrame = Math.abs(velocity) > 0.03 ? requestAnimationFrame(step) : 0;
+      };
+      glideFrame = requestAnimationFrame(step);
+    };
+
+    /** Average finger height when this touch should scroll the page, otherwise null. */
+    const panPosition = (e: TouchEvent): number | null => {
+      if (isDrawingRef.current && isStylusActiveRef.current) return null; // palm resting while the pen writes
+      if (e.touches.length >= 2) return (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      const isFinger = lastPointerTypeRef.current === 'touch';
+      const isPalm = Math.max(e.touches[0]?.radiusX || 0, e.touches[0]?.radiusY || 0) > 28;
+      if (e.touches.length === 1 && stylusOnlyRef.current && isFinger && !isPalm && !isDrawingRef.current) {
+        return e.touches[0].clientY;
+      }
+      return null;
+    };
 
     const onTouchStart = (e: TouchEvent) => {
       if (!isPenMode) return;
+      stopGlide();
+      velocity = 0;
       if (e.touches.length === 1) {
         e.preventDefault();
-      } else if (e.touches.length >= 2) {
+      } else if (isDrawingRef.current && !isStylusActiveRef.current) {
         // Multi-touch: cancel any active drawing stroke (palm/finger) and pan
-        if (isDrawingRef.current) {
-          isDrawingRef.current = false;
-          currentStrokeRef.current = null;
-          lassoPointsRef.current = [];
-          eraserPreviewRef.current = null;
-          redrawCanvas();
-        }
-        lastTouchMidYRef.current = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        isDrawingRef.current = false;
+        currentStrokeRef.current = null;
+        lassoPointsRef.current = [];
+        eraserPreviewRef.current = null;
+        redrawCanvas();
       }
+      lastTouchMidYRef.current = panPosition(e);
+      lastMoveTime = performance.now();
     };
 
     const onTouchMove = (e: TouchEvent) => {
       if (!isPenMode) return;
-      if (e.touches.length === 1) {
-        e.preventDefault();
-      } else if (e.touches.length >= 2) {
-        const currentMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
-        if (lastTouchMidYRef.current !== null) {
-          const deltaY = currentMidY - lastTouchMidYRef.current;
-          const scrollContainer = canvas.closest('.overflow-y-auto') as HTMLElement | null;
-          if (scrollContainer) {
-            scrollContainer.scrollTop -= deltaY;
-          }
-        }
-        lastTouchMidYRef.current = currentMidY;
+      if (e.touches.length === 1) e.preventDefault();
+      const y = panPosition(e);
+      if (y !== null && lastTouchMidYRef.current !== null && scroller) {
+        const deltaY = y - lastTouchMidYRef.current;
+        scroller.scrollTop -= deltaY;
+        layoutCanvas();
+        const now = performance.now();
+        velocity = velocity * 0.6 + (deltaY / Math.max(1, now - lastMoveTime)) * 0.4;
+        lastMoveTime = now;
       }
+      lastTouchMidYRef.current = y;
     };
 
     const onTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        lastTouchMidYRef.current = null;
+      const wasPanning = lastTouchMidYRef.current !== null;
+      // Fingers that are still down continue from their own position instead of jumping
+      lastTouchMidYRef.current = e.touches.length > 0 ? panPosition(e) : null;
+      if (e.touches.length === 0 && performance.now() - lastMoveTime < 80) {
+        if (wasPanning || velocity !== 0) startGlide();
       }
     };
 
@@ -710,12 +824,13 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
     canvas.addEventListener('touchcancel', onTouchCancel, { passive: false });
 
     return () => {
+      stopGlide();
       canvas.removeEventListener('touchstart', onTouchStart);
       canvas.removeEventListener('touchmove', onTouchMove);
       canvas.removeEventListener('touchend', onTouchEnd);
       canvas.removeEventListener('touchcancel', onTouchCancel);
     };
-  }, [isPenMode, redrawCanvas]);
+  }, [isPenMode, redrawCanvas, layoutCanvas]);
 
   // Handle external Undo trigger
   const prevUndoTrigger = useRef(undoTrigger);
@@ -936,6 +1051,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!isPenMode) return;
+    lastPointerTypeRef.current = e.pointerType;
     if (!shouldAllowPointer(e)) return;
 
     const canvas = canvasRef.current;
@@ -950,9 +1066,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
       canvas.setPointerCapture(e.pointerId);
     } catch (_) {}
 
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = toPagePoint(e.clientX, e.clientY);
     const pressure = isPen && e.pressure > 0 ? e.pressure : 0.5;
 
     isDrawingRef.current = true;
@@ -1014,9 +1128,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = toPagePoint(e.clientX, e.clientY);
 
     if (!isDrawingRef.current) {
       if (isEraserTool) {
@@ -1092,9 +1204,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
       clientY !== undefined &&
       canvasRef.current
     ) {
-      const rect = canvasRef.current.getBoundingClientRect();
-      const x = clientX - rect.left;
-      const y = clientY - rect.top;
+      const { x, y } = toPagePoint(clientX, clientY);
       eraserPreviewRef.current = { x, y, radius: getEraserRadius() };
     } else {
       eraserPreviewRef.current = null;
@@ -1291,9 +1401,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
 
   const handlePointerEnter = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'mouse' && isEraserTool && canvasRef.current) {
-      const rect = canvasRef.current.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      const { x, y } = toPagePoint(e.clientX, e.clientY);
       eraserPreviewRef.current = { x, y, radius: getEraserRadius() };
       redrawCanvas();
     }
@@ -1316,6 +1424,8 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
 
   return (
     <>
+      {/* Gives the scroll area the page's full height without changing the text layout */}
+      <div ref={spacerRef} className="absolute top-0 left-0 w-px pointer-events-none" aria-hidden="true" />
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
@@ -1324,7 +1434,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
         onPointerCancel={handlePointerCancel}
         onPointerLeave={handlePointerLeave}
         onPointerEnter={handlePointerEnter}
-        className={`absolute top-0 left-0 w-full ${
+        className={`absolute left-0 ${
           isPenMode ? 'z-20 pointer-events-auto' : 'z-10 pointer-events-none'
         }`}
         style={{

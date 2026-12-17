@@ -4,7 +4,7 @@ import android.appwidget.AppWidgetManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Color;
+import android.os.Build;
 import android.text.SpannableString;
 import android.text.style.StrikethroughSpan;
 import android.widget.RemoteViews;
@@ -123,16 +123,22 @@ public class TodoWidgetService extends RemoteViewsService {
             TodoItem item = mItems.get(position);
             RemoteViews views = new RemoteViews(mContext.getPackageName(), R.layout.widget_todo_item);
 
+            // Android 12+ uses a real CheckBox (layout-v31) that the home screen flips by itself the
+            // moment it is tapped, without waiting for the app's process to start.
+            boolean nativeCheckbox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+            if (!nativeCheckbox) {
+                int box = item.checked
+                        ? (isLightFg ? R.drawable.widget_checkbox_checked_dark : R.drawable.widget_checkbox_checked)
+                        : (isLightFg ? R.drawable.widget_checkbox_unchecked_dark : R.drawable.widget_checkbox_unchecked);
+                views.setImageViewResource(R.id.widget_todo_item_check, box);
+            }
+
             if (item.checked) {
-                views.setImageViewResource(R.id.widget_todo_item_check,
-                        isLightFg ? R.drawable.widget_checkbox_checked_dark : R.drawable.widget_checkbox_checked);
                 SpannableString span = new SpannableString(item.text);
                 span.setSpan(new StrikethroughSpan(), 0, item.text.length(), 0);
                 views.setTextViewText(R.id.widget_todo_item_text, span);
                 views.setTextColor(R.id.widget_todo_item_text, WidgetAppearance.completedTextColor(isLightFg));
             } else {
-                views.setImageViewResource(R.id.widget_todo_item_check,
-                        isLightFg ? R.drawable.widget_checkbox_unchecked_dark : R.drawable.widget_checkbox_unchecked);
                 views.setTextViewText(R.id.widget_todo_item_text, item.text);
                 views.setTextColor(R.id.widget_todo_item_text, WidgetAppearance.primaryTextColor(isLightFg));
             }
@@ -146,7 +152,15 @@ public class TodoWidgetService extends RemoteViewsService {
             toggleFillIn.putExtra("item_id", item.id);
             toggleFillIn.putExtra("note_id", mNoteId);
             toggleFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
-            views.setOnClickFillInIntent(R.id.widget_todo_item_toggle_area, toggleFillIn);
+            if (nativeCheckbox) {
+                views.setInt(R.id.widget_todo_item_checkbox, "setBackgroundResource",
+                        isLightFg ? R.drawable.widget_checkbox_toggle_dark : R.drawable.widget_checkbox_toggle);
+                views.setCompoundButtonChecked(R.id.widget_todo_item_checkbox, item.checked);
+                views.setOnCheckedChangeResponse(R.id.widget_todo_item_checkbox,
+                        RemoteViews.RemoteResponse.fromFillInIntent(toggleFillIn));
+            } else {
+                views.setOnClickFillInIntent(R.id.widget_todo_item_toggle_area, toggleFillIn);
+            }
 
             // Fill-in intent for Edit (tapping the task text opens the edit sheet)
             Intent editFillIn = new Intent();

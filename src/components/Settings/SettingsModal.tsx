@@ -1,0 +1,357 @@
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Key,
+  Loader2,
+  LogIn,
+  RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useAuth } from '../../store/AuthContext';
+import { triggerHaptic } from '../../utils/haptics';
+import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onOpenWidgetSettings: () => void;
+  updateInfo: UpdateInfo | null;
+  isCheckingUpdates: boolean;
+  updateError: string | null;
+  onCheckUpdates: () => void;
+  onOpenUpdate: () => void;
+}
+
+const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <h4 className="px-1 text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4]">{children}</h4>
+);
+
+const cardClass =
+  'rounded-xl border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 overflow-hidden divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
+const rowClass =
+  'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-xs font-semibold text-left hover:bg-[#E5DCCB]/70 dark:hover:bg-[#223344] transition-colors';
+const inputClass =
+  'w-full text-xs px-3 py-2 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow';
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  isOpen,
+  onClose,
+  onOpenWidgetSettings,
+  updateInfo,
+  isCheckingUpdates,
+  updateError,
+  onCheckUpdates,
+  onOpenUpdate,
+}) => {
+  const { user, openAuthModal, changePassword, deleteAccount } = useAuth();
+  const [isBusy, setIsBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+
+  // Never leave a typed password or an open delete confirmation behind
+  useEffect(() => {
+    if (isOpen) return;
+    setIsChangingPassword(false);
+    setIsConfirmingDelete(false);
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setErrorMsg(null);
+    setSuccessMsg(null);
+  }, [isOpen]);
+
+  if (!isOpen) return null;
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (newPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMsg('Passwords do not match.');
+      return;
+    }
+
+    triggerHaptic();
+    setIsBusy(true);
+    try {
+      const { error } = await changePassword(newPassword);
+      if (error) {
+        setErrorMsg(error.message);
+      } else {
+        setSuccessMsg('Password updated.');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        setIsChangingPassword(false);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update password.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    triggerHaptic();
+    setIsBusy(true);
+    setErrorMsg(null);
+    try {
+      const { error } = await deleteAccount();
+      if (error) {
+        setErrorMsg(error.message);
+      } else {
+        onClose();
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to delete account.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const hasUpdate = Boolean(updateInfo?.hasUpdate);
+  const updateText = isCheckingUpdates
+    ? 'Checking for updates...'
+    : hasUpdate
+    ? 'A new version is ready to install'
+    : updateError
+    ? "Couldn't check for updates"
+    : updateInfo
+    ? "You're on the latest version"
+    : 'Updates have not been checked yet';
+
+  const modalContent = (
+    <div
+      className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150 [app-region:no-drag]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-sm max-h-[90vh] bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark overflow-hidden flex flex-col text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/80 dark:bg-[#131B24]/80 shrink-0">
+          <div className="flex items-center space-x-2">
+            <Settings size={16} className="text-[#213A50] dark:text-[#7EAAD0]" />
+            <h3 className="text-sm font-semibold">Settings</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 p-1 rounded-full transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        <div className="p-4 space-y-5 overflow-y-auto">
+          {/* Customization (Android only: home screen widgets and icon) */}
+          {Capacitor.isNativePlatform() && (
+            <section className="space-y-2">
+              <SectionTitle>Customization</SectionTitle>
+              <div className={cardClass}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic();
+                    onOpenWidgetSettings();
+                  }}
+                  className={rowClass}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <SlidersHorizontal size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                    Home screen widgets and icon
+                  </span>
+                  <ChevronRight size={15} className="text-neutral-400" />
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Updates */}
+          <section className="space-y-2">
+            <SectionTitle>Updates</SectionTitle>
+            <div className={cardClass}>
+              <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+                <div className="min-w-0 text-xs">
+                  <p className="font-semibold">texō v{CURRENT_VERSION}</p>
+                  <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4]">{updateText}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isCheckingUpdates}
+                  onClick={() => {
+                    triggerHaptic();
+                    if (hasUpdate) onOpenUpdate();
+                    else onCheckUpdates();
+                  }}
+                  className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-50"
+                >
+                  {!hasUpdate && <RefreshCw size={12} className={isCheckingUpdates ? 'animate-spin' : ''} />}
+                  {hasUpdate ? 'Update' : 'Check'}
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Account */}
+          <section className="space-y-2">
+            <SectionTitle>Account</SectionTitle>
+
+            {errorMsg && (
+              <div className="flex items-start space-x-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg text-xs text-red-600 dark:text-red-400">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+            {successMsg && (
+              <div className="flex items-start space-x-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-lg text-xs text-emerald-700 dark:text-emerald-400">
+                <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+
+            {!user ? (
+              <div className={cardClass}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic();
+                    onClose();
+                    openAuthModal();
+                  }}
+                  className={rowClass}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <LogIn size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                    Sign in to sync your notes
+                  </span>
+                  <ChevronRight size={15} className="text-neutral-400" />
+                </button>
+              </div>
+            ) : (
+              <div className={cardClass}>
+                <p className="px-3.5 py-2.5 text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] truncate">{user.email}</p>
+
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={isChangingPassword}
+                    onClick={() => {
+                      setIsChangingPassword((prev) => !prev);
+                      setErrorMsg(null);
+                      setSuccessMsg(null);
+                    }}
+                    className={rowClass}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Key size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                      Change password
+                    </span>
+                    <ChevronDown
+                      size={15}
+                      className={`text-neutral-400 transition-transform ${isChangingPassword ? 'rotate-180' : ''}`}
+                    />
+                  </button>
+                  {isChangingPassword && (
+                    <form onSubmit={handleChangePassword} className="px-3.5 pb-3.5 pt-1 space-y-2.5">
+                      <input
+                        type="password"
+                        required
+                        autoComplete="new-password"
+                        aria-label="New password"
+                        placeholder="New password (min 6 characters)"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className={inputClass}
+                      />
+                      <input
+                        type="password"
+                        required
+                        autoComplete="new-password"
+                        aria-label="Confirm new password"
+                        placeholder="Confirm new password"
+                        value={confirmNewPassword}
+                        onChange={(e) => setConfirmNewPassword(e.target.value)}
+                        className={inputClass}
+                      />
+                      <button
+                        type="submit"
+                        disabled={isBusy}
+                        className="w-full py-2 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center"
+                      >
+                        {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Update password'}
+                      </button>
+                    </form>
+                  )}
+                </div>
+
+                {!isConfirmingDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsConfirmingDelete(true);
+                      setErrorMsg(null);
+                    }}
+                    className={`${rowClass} text-red-600 dark:text-red-400`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Trash2 size={15} />
+                      Delete account
+                    </span>
+                  </button>
+                ) : (
+                  <div className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
+                    <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
+                    <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
+                      This will permanently delete all your encrypted notes and folders from the cloud server and sign
+                      you out. This action cannot be undone.
+                    </p>
+                    <div className="flex items-center space-x-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={handleDeleteAccount}
+                        className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
+                      >
+                        {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Yes, delete account'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setIsConfirmingDelete(false)}
+                        className="px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+
+  return createPortal(modalContent, document.body);
+};

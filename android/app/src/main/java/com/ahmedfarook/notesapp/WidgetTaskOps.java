@@ -252,6 +252,13 @@ public final class WidgetTaskOps {
      */
     public static String applyLocalAndRecord(
             Context context, String noteId, String type, int itemIndex, String itemId, String itemText, String newText) {
+        return applyLocalAndRecord(context, noteId, type, itemIndex, itemId, itemText, newText, null);
+    }
+
+    /** @param desiredChecked for "toggle": the state to set, or null to flip the current one */
+    public static String applyLocalAndRecord(
+            Context context, String noteId, String type, int itemIndex, String itemId, String itemText, String newText,
+            Boolean desiredChecked) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
         String resolvedId = noteId != null ? noteId : "";
         long now = WidgetCloudSyncHelper.serverNow(context);
@@ -298,8 +305,17 @@ public final class WidgetTaskOps {
                         text = baseItems.getJSONObject(itemIndex).optString("text", "");
                     }
                     int idx = findItemIndex(baseItems, itemId, text, itemIndex, null);
-                    if (idx < 0) return ""; // the task no longer exists — do nothing
+                    if (idx < 0) {
+                        // The task no longer exists: redraw so a checkbox that already flipped is corrected
+                        notifyTodoListsChanged(context);
+                        return "";
+                    }
                     JSONObject target = baseItems.getJSONObject(idx);
+                    if ("toggle".equals(type) && desiredChecked != null
+                            && target.optBoolean("checked", false) == desiredChecked) {
+                        notifyTodoListsChanged(context);
+                        return ""; // already in that state
+                    }
                     op.put("itemId", target.optString("id", ""));
                     op.put("itemText", target.optString("text", ""));
                     op.put("itemIndex", idx);

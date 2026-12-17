@@ -144,7 +144,7 @@ public final class WidgetCloudSyncHelper {
         });
     }
 
-    private static void markDirtyNote(Context context, String noteId) {
+    static void markDirtyNote(Context context, String noteId) {
         if (noteId == null || noteId.isEmpty()) return;
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
         synchronized (DIRTY_LOCK) {

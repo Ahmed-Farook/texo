@@ -12,6 +12,8 @@ import { triggerHaptic } from '../utils/haptics';
 import { useAppUpdater } from '../hooks/useAppUpdater';
 import { UpdateBanner } from './Updates/UpdateBanner';
 import { UpdateModal } from './Updates/UpdateModal';
+import { SettingsModal } from './Settings/SettingsModal';
+import { WidgetSettingsModal } from './Widget/WidgetSettingsModal';
 import { ConfirmDeleteModal } from './common/ConfirmDeleteModal';
 
 export const Layout: React.FC = () => {
@@ -43,6 +45,9 @@ export const Layout: React.FC = () => {
   const [showFormatToolbar, setShowFormatToolbar] = useState(true);
   const checklistActionRef = useRef<(() => void) | null>(null);
   const updater = useAppUpdater();
+  const [settingsView, setSettingsView] = useState<null | 'main' | 'widgets'>(null);
+  const settingsViewRef = useRef(settingsView);
+  settingsViewRef.current = settingsView;
 
   // Desktop Resizable Notes List Width (persisted to localStorage)
   const [notesListWidth, setNotesListWidth] = useState<number>(() => {
@@ -157,6 +162,12 @@ export const Layout: React.FC = () => {
           return;
         }
 
+        // 1b. Step back through settings
+        if (settingsViewRef.current) {
+          setSettingsView(settingsViewRef.current === 'widgets' ? 'main' : null);
+          return;
+        }
+
         // 2. Close auth modal if open
         if (isAuthModalOpenRef.current) {
           closeAuthModal();
@@ -229,6 +240,10 @@ export const Layout: React.FC = () => {
       // Escape key: close active note & deselect across Mac, Windows, and Web
       if (e.key === 'Escape') {
         if (isAuthModalOpenRef.current) return;
+        if (settingsViewRef.current) {
+          setSettingsView(settingsViewRef.current === 'widgets' ? 'main' : null);
+          return;
+        }
         if (isFolderPickerOpenRef.current) {
           setIsFolderPickerOpen(false);
           return;
@@ -292,7 +307,7 @@ export const Layout: React.FC = () => {
       <TopNavbar
         onToggleChecklist={handleToggleChecklist}
         onFormatClick={() => setShowFormatToolbar(prev => !prev)}
-        onCheckUpdates={updater.openModal}
+        onOpenSettings={() => setSettingsView('main')}
         hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
       />
 
@@ -379,6 +394,22 @@ export const Layout: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Settings */}
+      <SettingsModal
+        isOpen={settingsView === 'main'}
+        onClose={() => setSettingsView(null)}
+        onOpenWidgetSettings={() => setSettingsView('widgets')}
+        updateInfo={updater.updateInfo}
+        isCheckingUpdates={updater.isChecking}
+        updateError={updater.error}
+        onCheckUpdates={() => updater.checkAgain()}
+        onOpenUpdate={() => {
+          setSettingsView(null);
+          updater.openModal();
+        }}
+      />
+      <WidgetSettingsModal isOpen={settingsView === 'widgets'} onClose={() => setSettingsView('main')} />
 
       {/* Software Update Modal */}
       <UpdateModal

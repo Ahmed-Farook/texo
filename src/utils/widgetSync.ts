@@ -19,11 +19,15 @@ export type WidgetBgPreset =
 
 export type WidgetTextMode = 'auto' | 'light' | 'dark';
 
+export type WidgetIconStyle = 'white' | 'classic';
+
 export interface WidgetAppearanceConfig {
   preset: WidgetBgPreset;
   opacity: number; // 0 to 100
   textMode: WidgetTextMode;
   showBorder: boolean;
+  /** Look of the 1x1 home-screen icon widget */
+  iconStyle: WidgetIconStyle;
 }
 
 export const DEFAULT_WIDGET_APPEARANCE: WidgetAppearanceConfig = {
@@ -31,6 +35,7 @@ export const DEFAULT_WIDGET_APPEARANCE: WidgetAppearanceConfig = {
   opacity: 100,
   textMode: 'auto',
   showBorder: true,
+  iconStyle: 'white',
 };
 
 const WIDGET_APPEARANCE_STORAGE_KEY = 'texo_widget_appearance_v1';
@@ -65,6 +70,7 @@ export async function getWidgetAppearance(): Promise<WidgetAppearanceConfig> {
           opacity: typeof res.opacity === 'number' ? Math.max(0, Math.min(100, res.opacity)) : 100,
           textMode: (res.textMode || 'auto') as WidgetTextMode,
           showBorder: typeof res.showBorder === 'boolean' ? res.showBorder : true,
+          iconStyle: res.iconStyle === 'classic' ? 'classic' : 'white',
         };
         try {
           localStorage.setItem(WIDGET_APPEARANCE_STORAGE_KEY, JSON.stringify(cfg));
@@ -100,9 +106,23 @@ export async function setWidgetAppearance(config: WidgetAppearanceConfig): Promi
       opacity: Math.max(0, Math.min(100, Math.round(config.opacity))),
       textMode: config.textMode,
       showBorder: config.showBorder,
+      iconStyle: config.iconStyle,
     });
   } catch (err) {
     console.warn('Failed saving widget appearance:', err);
+  }
+}
+
+/** Asks the launcher to place the texō icon widget. False when the launcher doesn't support it. */
+export async function addIconToHomeScreen(): Promise<boolean> {
+  const widgetPlugin = (window as any)?.Capacitor?.Plugins?.NotesWidget;
+  if (!Capacitor.isNativePlatform() || !widgetPlugin?.addIconToHomeScreen) return false;
+  try {
+    const res = await widgetPlugin.addIconToHomeScreen();
+    return Boolean(res?.requested);
+  } catch (err) {
+    console.warn('Failed adding icon to home screen:', err);
+    return false;
   }
 }
 

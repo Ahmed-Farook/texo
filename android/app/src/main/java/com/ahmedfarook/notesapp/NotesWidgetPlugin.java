@@ -6,6 +6,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.os.Build;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -72,6 +73,14 @@ public class NotesWidgetPlugin extends Plugin {
             intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, barIds);
             context.sendBroadcast(intent);
         }
+
+        int[] iconIds = mgr.getAppWidgetIds(new ComponentName(context, TexoIconWidget.class));
+        if (iconIds != null && iconIds.length > 0) {
+            Intent intent = new Intent(context, TexoIconWidget.class);
+            intent.setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
+            intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, iconIds);
+            context.sendBroadcast(intent);
+        }
     }
 
     private void refreshAllWidgets(Context context) {
@@ -89,6 +98,7 @@ public class NotesWidgetPlugin extends Plugin {
             boolean showBorder = Boolean.TRUE.equals(call.getBoolean("showBorder", WidgetAppearance.isShowBorder(context)));
 
             WidgetAppearance.saveAppearance(context, preset, opacity, textMode, showBorder);
+            WidgetAppearance.saveIconStyle(context, call.getString("iconStyle", WidgetAppearance.getIconStyle(context)));
             refreshAllWidgets(context);
 
             JSObject ret = new JSObject();
@@ -96,9 +106,30 @@ public class NotesWidgetPlugin extends Plugin {
             ret.put("opacity", WidgetAppearance.getOpacity(context));
             ret.put("textMode", WidgetAppearance.getTextMode(context));
             ret.put("showBorder", WidgetAppearance.isShowBorder(context));
+            ret.put("iconStyle", WidgetAppearance.getIconStyle(context));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Failed to save widget appearance: " + e.getMessage(), e);
+        }
+    }
+
+    /** Asks the launcher to place the icon widget; resolves requested=false if it can't. */
+    @PluginMethod
+    public void addIconToHomeScreen(PluginCall call) {
+        try {
+            boolean requested = false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Context context = getContext();
+                AppWidgetManager mgr = AppWidgetManager.getInstance(context);
+                if (mgr.isRequestPinAppWidgetSupported()) {
+                    requested = mgr.requestPinAppWidget(new ComponentName(context, TexoIconWidget.class), null, null);
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("requested", requested);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to add icon: " + e.getMessage(), e);
         }
     }
 
@@ -111,6 +142,7 @@ public class NotesWidgetPlugin extends Plugin {
             ret.put("opacity", WidgetAppearance.getOpacity(context));
             ret.put("textMode", WidgetAppearance.getTextMode(context));
             ret.put("showBorder", WidgetAppearance.isShowBorder(context));
+            ret.put("iconStyle", WidgetAppearance.getIconStyle(context));
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Failed to read widget appearance: " + e.getMessage(), e);

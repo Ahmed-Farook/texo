@@ -17,7 +17,23 @@ public final class WidgetAppearance {
     public static final String KEY_WIDGET_TEXT_MODE = "widget_text_mode";
     public static final String KEY_WIDGET_SHOW_BORDER = "widget_show_border";
 
+    public static final String KEY_WIDGET_ICON_STYLE = "widget_icon_style";
+    public static final String ICON_WHITE = "white";
+    public static final String ICON_CLASSIC = "classic";
+
     private WidgetAppearance() {}
+
+    /** Look of the home-screen icon widget: the bare white "t", or the regular app icon. */
+    public static String getIconStyle(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        return ICON_CLASSIC.equals(prefs.getString(KEY_WIDGET_ICON_STYLE, ICON_WHITE)) ? ICON_CLASSIC : ICON_WHITE;
+    }
+
+    public static void saveIconStyle(Context context, String style) {
+        context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_WIDGET_ICON_STYLE, ICON_CLASSIC.equals(style) ? ICON_CLASSIC : ICON_WHITE)
+            .apply();
+    }
 
     public static String getBgPreset(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);

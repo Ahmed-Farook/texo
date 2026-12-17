@@ -49,6 +49,19 @@
                 android:resource="@xml/quick_note_widget_info" />
         </receiver>
 
+        <!-- Background-free app icon for the home screen -->
+        <receiver
+            android:name=".TexoIconWidget"
+            android:label="@string/texo_icon_widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/texo_icon_widget_info" />
+        </receiver>
+
         <!-- Notes Bar Home Screen Widget -->
         <receiver
             android:name=".NotesBarWidget"

@@ -10,4 +10,6 @@
     <string name="notes_bar_widget_desc">Quick access to new notes, checklists, and drawings.</string>
     <string name="todo_widget_name">texō To-Do &amp; Note</string>
     <string name="todo_widget_description">View and check off to-do list items directly from your home screen.</string>
+    <string name="texo_icon_widget_name">texō Icon</string>
+    <string name="texo_icon_widget_desc">Open texō from an icon with no background.</string>
 </resources>

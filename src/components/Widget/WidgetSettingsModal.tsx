@@ -8,7 +8,10 @@ import {
   DEFAULT_WIDGET_APPEARANCE,
   getWidgetAppearance,
   setWidgetAppearance,
+  addIconToHomeScreen,
 } from '../../utils/widgetSync';
+import { TexoLogo } from '../common/TexoLogo';
+import texoMark from '../../assets/texo-logo-white.png';
 import { useNotes } from '../../store/NotesContext';
 
 interface WidgetSettingsModalProps {
@@ -27,9 +30,11 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
   const { theme } = useNotes();
   const [config, setConfig] = useState<WidgetAppearanceConfig>(DEFAULT_WIDGET_APPEARANCE);
   const [wallpaperIdx, setWallpaperIdx] = useState(1);
+  const [iconAddFailed, setIconAddFailed] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
+    setIconAddFailed(false);
     getWidgetAppearance().then((loaded) => setConfig(loaded));
   }, [isOpen]);
 
@@ -294,6 +299,61 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
             >
               <span className="w-5 h-5 rounded-full bg-white shadow-sm block" />
             </button>
+          </div>
+
+          {/* Home Screen Icon */}
+          <div className="space-y-2">
+            <span className="text-xs font-semibold block">Home Screen Icon</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'white', label: 'White t' },
+                  { id: 'classic', label: 'Original' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={config.iconStyle === opt.id}
+                  onClick={() => {
+                    triggerHaptic();
+                    updateConfig({ iconStyle: opt.id });
+                  }}
+                  className={`p-1.5 rounded-xl border text-[11px] font-medium transition-all ${
+                    config.iconStyle === opt.id
+                      ? 'border-[#213A50] dark:border-[#7EAAD0] bg-[#213A50]/10 dark:bg-[#7EAAD0]/15 ring-1 ring-[#213A50] dark:ring-[#7EAAD0]'
+                      : 'border-[#DFD3C0] dark:border-[#223344] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/60'
+                  }`}
+                >
+                  <span
+                    className="h-16 mb-1.5 rounded-lg flex items-center justify-center"
+                    style={{ background: WALLPAPER_SWATCHES[wallpaperIdx].style }}
+                  >
+                    {opt.id === 'white' ? (
+                      <img src={texoMark} alt="" className="w-10 h-10 brightness-0 invert" draggable={false} />
+                    ) : (
+                      <TexoLogo size={40} />
+                    )}
+                  </span>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                triggerHaptic();
+                setIconAddFailed(!(await addIconToHomeScreen()));
+              }}
+              className="w-full py-2 rounded-xl border border-[#213A50]/40 dark:border-[#7EAAD0]/40 text-[#213A50] dark:text-[#7EAAD0] text-xs font-semibold active:scale-[0.98] transition-transform"
+            >
+              Add icon to home screen
+            </button>
+            <p className="text-[10px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
+              {iconAddFailed
+                ? "Your launcher can't add it from here. Long-press the home screen, open Widgets, and pick texō Icon."
+                : 'Opens texō and has no background. Once it is placed, you can remove the original icon from your home screen.'}
+            </p>
           </div>
         </div>
 

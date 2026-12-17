@@ -9,7 +9,7 @@ import {
   Download,
   Upload,
   ChevronLeft,
-  Sparkles,
+  Settings,
   Cloud,
   Trash2,
   Folder,
@@ -31,12 +31,12 @@ import { ShareNoteModal } from '../Share/ShareNoteModal';
 interface TopNavbarProps {
   onToggleChecklist?: () => void;
   onFormatClick?: () => void;
-  onCheckUpdates?: () => void;
+  onOpenSettings?: () => void;
   hasUpdate?: boolean;
 }
 
 export const TopNavbar: React.FC<TopNavbarProps> = ({
-  onCheckUpdates,
+  onOpenSettings,
   hasUpdate,
 }) => {
   const {
@@ -403,18 +403,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           </div>
         )}
 
-        {/* Update notification button (Desktop only, if available) */}
-        {hasUpdate && (
-          <button
-            onClick={() => onCheckUpdates?.()}
-            title="Software Update Available"
-            className="hidden md:flex items-center space-x-1 px-2 py-1 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-xs font-medium hover:bg-amber-500/25 transition-all active:scale-95"
-          >
-            <Sparkles size={13} className="text-apple-yellow animate-pulse" />
-            <span className="hidden sm:inline">Update</span>
-          </button>
-        )}
-
         {/* Cloud Sync & Account Button */}
         <button
           onClick={() => {
@@ -462,37 +450,39 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           {theme === 'dark' ? <Sun size={17} className="text-yellow-400" /> : <Moon size={17} />}
         </button>
 
+        {/* Settings (updates, widgets, account). On phones it gives way to Delete inside a note. */}
+        <button
+          type="button"
+          onClick={() => {
+            triggerHaptic();
+            onOpenSettings?.();
+          }}
+          title={hasUpdate ? 'Settings (update available)' : 'Settings'}
+          aria-label={hasUpdate ? 'Settings, update available' : 'Settings'}
+          className={`relative p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95 ${
+            mobileView === 'editor' ? 'hidden md:block' : ''
+          }`}
+        >
+          <Settings size={17} />
+          {hasUpdate && (
+            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-[#F2ECE0] dark:ring-[#151E28]" />
+          )}
+        </button>
+
         <div className="hidden md:block h-4 w-px bg-neutral-300 dark:bg-neutral-700 mx-0.5" />
 
-        {/* Mobile: In editor view, show Delete button. In list view, show Software Update button. */}
-        {mobileView === 'editor' ? (
-          activeNote && !isSharedPreview && (
-            <button
-              key="mobile-nav-delete-btn"
-              onClick={() => {
-                deleteNote(activeNote.id);
-                setActiveNoteId(null);
-                setMobileView('list');
-              }}
-              title="Delete Note"
-              className="md:hidden flex items-center justify-center p-1.5 rounded-md text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 active:scale-95 transition-colors duration-150 outline-none focus:outline-none focus:ring-0"
-            >
-              <Trash2 size={17} />
-            </button>
-          )
-        ) : (
+        {/* Mobile: Delete button inside a note */}
+        {mobileView === 'editor' && activeNote && !isSharedPreview && (
           <button
-            key="mobile-nav-update-btn"
-            onClick={() => onCheckUpdates?.()}
-            title="Check for Software Updates"
-            className={`md:hidden flex items-center p-1.5 rounded-md text-xs font-semibold transition-colors duration-150 active:scale-95 outline-none focus:outline-none focus:ring-0 ${
-              hasUpdate
-                ? 'bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-400 animate-pulse px-2 space-x-1'
-                : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#E5DCCB] dark:hover:bg-[#1C2733]'
-            }`}
+            onClick={() => {
+              deleteNote(activeNote.id);
+              setActiveNoteId(null);
+              setMobileView('list');
+            }}
+            title="Delete Note"
+            className="md:hidden flex items-center justify-center p-1.5 rounded-md text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 active:scale-95 transition-colors duration-150 outline-none focus:outline-none focus:ring-0"
           >
-            <Sparkles size={16} className={hasUpdate ? 'text-amber-500 animate-spin' : 'text-[#395060] dark:text-[#7EAAD0]'} />
-            {hasUpdate && <span>Update</span>}
+            <Trash2 size={17} />
           </button>
         )}
 
