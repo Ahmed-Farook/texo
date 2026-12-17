@@ -6,123 +6,42 @@ import { parseChecklist, taskNodesWithIds, stampTaskIds, newTaskId } from './che
 import { serverNow } from './clock';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
 
-export type WidgetBgPreset =
-  | 'auto'
-  | 'paper'
-  | 'slate'
-  | 'white'
-  | 'black'
-  | 'ocean'
-  | 'sand'
-  | 'forest'
-  | 'plum';
-
-export type WidgetTextMode = 'auto' | 'light' | 'dark';
-
-export type WidgetIconStyle = 'white' | 'classic';
+export type WidgetColor = 'indigo' | 'parchment';
 
 export interface WidgetAppearanceConfig {
-  preset: WidgetBgPreset;
+  color: WidgetColor;
   opacity: number; // 0 to 100
-  textMode: WidgetTextMode;
-  showBorder: boolean;
-  /** Look of the 1x1 home-screen icon widget */
-  iconStyle: WidgetIconStyle;
 }
 
-export const DEFAULT_WIDGET_APPEARANCE: WidgetAppearanceConfig = {
-  preset: 'auto',
-  opacity: 100,
-  textMode: 'auto',
-  showBorder: true,
-  iconStyle: 'white',
-};
-
-const WIDGET_APPEARANCE_STORAGE_KEY = 'texo_widget_appearance_v1';
-
-export const WIDGET_BG_PRESETS: {
-  id: WidgetBgPreset;
-  label: string;
-  swatch: string;
-  border: string;
-  isLightSurface: boolean;
-}[] = [
-  { id: 'auto', label: 'Match App', swatch: '#FAF6EF', border: '#DFD3C0', isLightSurface: true },
-  { id: 'paper', label: 'Paper', swatch: '#FAF6EF', border: '#DFD3C0', isLightSurface: true },
-  { id: 'slate', label: 'Dark Slate', swatch: '#16202A', border: '#223344', isLightSurface: false },
-  { id: 'white', label: 'Pure White', swatch: '#FFFFFF', border: '#D1D5DB', isLightSurface: true },
-  { id: 'black', label: 'AMOLED', swatch: '#0B0D10', border: '#2E343B', isLightSurface: false },
-  { id: 'ocean', label: 'Ocean', swatch: '#142C42', border: '#2C5275', isLightSurface: false },
-  { id: 'sand', label: 'Warm Sand', swatch: '#EFE3CE', border: '#D2C0A4', isLightSurface: true },
-  { id: 'forest', label: 'Forest', swatch: '#162920', border: '#2A4B3B', isLightSurface: false },
-  { id: 'plum', label: 'Plum', swatch: '#261B2E', border: '#473457', isLightSurface: false },
+/** Must match WidgetAppearance.java */
+export const WIDGET_COLORS: { id: WidgetColor; label: string; background: string; text: string }[] = [
+  { id: 'indigo', label: 'Indigo', background: '#213A50', text: '#F2F6FA' },
+  { id: 'parchment', label: 'Parchment', background: '#FAF6EF', text: '#1C2B36' },
 ];
 
+/** Android keeps these settings, since the widgets need them while the app is closed. */
 export async function getWidgetAppearance(): Promise<WidgetAppearanceConfig> {
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
-  if (Capacitor.isNativePlatform() && widgetPlugin?.getWidgetAppearance) {
-    try {
-      const res = await widgetPlugin.getWidgetAppearance();
-      if (res) {
-        const cfg: WidgetAppearanceConfig = {
-          preset: (res.preset || 'auto') as WidgetBgPreset,
-          opacity: typeof res.opacity === 'number' ? Math.max(0, Math.min(100, res.opacity)) : 100,
-          textMode: (res.textMode || 'auto') as WidgetTextMode,
-          showBorder: typeof res.showBorder === 'boolean' ? res.showBorder : true,
-          iconStyle: res.iconStyle === 'classic' ? 'classic' : 'white',
-        };
-        try {
-          localStorage.setItem(WIDGET_APPEARANCE_STORAGE_KEY, JSON.stringify(cfg));
-        } catch (_) {}
-        return cfg;
-      }
-    } catch (err) {
-      console.warn('Failed reading native widget appearance:', err);
-    }
-  }
+  const plugin = (window as any).Capacitor?.Plugins?.NotesWidget;
   try {
-    const saved = localStorage.getItem(WIDGET_APPEARANCE_STORAGE_KEY);
-    if (saved) {
-      return { ...DEFAULT_WIDGET_APPEARANCE, ...JSON.parse(saved) };
+    const res = await plugin?.getWidgetAppearance?.();
+    if (res) {
+      return {
+        color: res.color === 'parchment' ? 'parchment' : 'indigo',
+        opacity: typeof res.opacity === 'number' ? Math.max(0, Math.min(100, res.opacity)) : 100,
+      };
     }
-  } catch (_) {}
-  return DEFAULT_WIDGET_APPEARANCE;
+  } catch (err) {
+    console.warn('Failed reading widget appearance:', err);
+  }
+  return { color: 'indigo', opacity: 100 };
 }
 
 export async function setWidgetAppearance(config: WidgetAppearanceConfig): Promise<void> {
+  const plugin = (window as any).Capacitor?.Plugins?.NotesWidget;
   try {
-    localStorage.setItem(WIDGET_APPEARANCE_STORAGE_KEY, JSON.stringify(config));
-  } catch (_) {}
-
-  if (!Capacitor.isNativePlatform()) return;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
-  if (!widgetPlugin?.setWidgetAppearance) return;
-
-  try {
-    await widgetPlugin.setWidgetAppearance({
-      preset: config.preset,
-      opacity: Math.max(0, Math.min(100, Math.round(config.opacity))),
-      textMode: config.textMode,
-      showBorder: config.showBorder,
-      iconStyle: config.iconStyle,
-    });
+    await plugin?.setWidgetAppearance?.({ color: config.color, opacity: config.opacity });
   } catch (err) {
     console.warn('Failed saving widget appearance:', err);
-  }
-}
-
-/** Asks the launcher to place the texō icon widget. False when the launcher doesn't support it. */
-export async function addIconToHomeScreen(): Promise<boolean> {
-  const widgetPlugin = (window as any)?.Capacitor?.Plugins?.NotesWidget;
-  if (!Capacitor.isNativePlatform() || !widgetPlugin?.addIconToHomeScreen) return false;
-  try {
-    const res = await widgetPlugin.addIconToHomeScreen();
-    return Boolean(res?.requested);
-  } catch (err) {
-    console.warn('Failed adding icon to home screen:', err);
-    return false;
   }
 }
 

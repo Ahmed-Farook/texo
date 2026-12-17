@@ -121,27 +121,28 @@ public class TodoWidgetService extends RemoteViewsService {
 
             boolean isLightFg = WidgetAppearance.isLightForeground(mContext);
             TodoItem item = mItems.get(position);
-            RemoteViews views = new RemoteViews(mContext.getPackageName(), R.layout.widget_todo_item);
+            // Android 12+: the row redraws itself from its checkbox state (see layout-v31)
+            boolean instantRow = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
+            int layout = instantRow && isLightFg ? R.layout.widget_todo_item_dark : R.layout.widget_todo_item;
+            RemoteViews views = new RemoteViews(mContext.getPackageName(), layout);
 
-            // Android 12+ uses a real CheckBox (layout-v31) that the home screen flips by itself the
-            // moment it is tapped, without waiting for the app's process to start.
-            boolean nativeCheckbox = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S;
-            if (!nativeCheckbox) {
+            SpannableString struck = new SpannableString(item.text);
+            struck.setSpan(new StrikethroughSpan(), 0, item.text.length(), 0);
+
+            if (instantRow) {
+                views.setTextViewText(R.id.widget_todo_item_text, item.text);
+                views.setTextViewText(R.id.widget_todo_item_checkbox, struck);
+                views.setCompoundButtonChecked(R.id.widget_todo_item_checkbox, item.checked);
+            } else {
                 int box = item.checked
                         ? (isLightFg ? R.drawable.widget_checkbox_checked_dark : R.drawable.widget_checkbox_checked)
                         : (isLightFg ? R.drawable.widget_checkbox_unchecked_dark : R.drawable.widget_checkbox_unchecked);
                 views.setImageViewResource(R.id.widget_todo_item_check, box);
+                views.setTextViewText(R.id.widget_todo_item_text, item.checked ? struck : item.text);
             }
-
-            if (item.checked) {
-                SpannableString span = new SpannableString(item.text);
-                span.setSpan(new StrikethroughSpan(), 0, item.text.length(), 0);
-                views.setTextViewText(R.id.widget_todo_item_text, span);
-                views.setTextColor(R.id.widget_todo_item_text, WidgetAppearance.completedTextColor(isLightFg));
-            } else {
-                views.setTextViewText(R.id.widget_todo_item_text, item.text);
-                views.setTextColor(R.id.widget_todo_item_text, WidgetAppearance.primaryTextColor(isLightFg));
-            }
+            views.setTextColor(R.id.widget_todo_item_text, item.checked
+                    ? WidgetAppearance.completedTextColor(isLightFg)
+                    : WidgetAppearance.primaryTextColor(isLightFg));
             views.setInt(R.id.widget_todo_item_delete, "setColorFilter", WidgetAppearance.secondaryTextColor(isLightFg));
 
             // Fill-in intent for Toggle (tapping the checkbox)
@@ -152,10 +153,7 @@ public class TodoWidgetService extends RemoteViewsService {
             toggleFillIn.putExtra("item_id", item.id);
             toggleFillIn.putExtra("note_id", mNoteId);
             toggleFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
-            if (nativeCheckbox) {
-                views.setInt(R.id.widget_todo_item_checkbox, "setBackgroundResource",
-                        isLightFg ? R.drawable.widget_checkbox_toggle_dark : R.drawable.widget_checkbox_toggle);
-                views.setCompoundButtonChecked(R.id.widget_todo_item_checkbox, item.checked);
+            if (instantRow) {
                 views.setOnCheckedChangeResponse(R.id.widget_todo_item_checkbox,
                         RemoteViews.RemoteResponse.fromFillInIntent(toggleFillIn));
             } else {
@@ -170,7 +168,8 @@ public class TodoWidgetService extends RemoteViewsService {
             editFillIn.putExtra("item_id", item.id);
             editFillIn.putExtra("note_id", mNoteId);
             editFillIn.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
-            views.setOnClickFillInIntent(R.id.widget_todo_item_text, editFillIn);
+            views.setOnClickFillInIntent(
+                    instantRow ? R.id.widget_todo_item_edit_area : R.id.widget_todo_item_text, editFillIn);
 
             // Fill-in intent for Delete (clicking × button on the right)
             Intent deleteFillIn = new Intent();
@@ -187,17 +186,22 @@ public class TodoWidgetService extends RemoteViewsService {
 
         @Override
         public RemoteViews getLoadingView() {
-            return null;
+            return new RemoteViews(mContext.getPackageName(), R.layout.widget_todo_loading);
         }
 
         @Override
         public int getViewTypeCount() {
-            return 1;
+            return 2; // light and dark rows
         }
 
         @Override
         public long getItemId(int position) {
-            return position;
+            if (position < 0 || position >= mItems.size()) return position;
+            // Follow the task, not the row number, so a reorder doesn't rebind every row
+            long h = 1125899906842597L;
+            String id = mItems.get(position).id;
+            for (int i = 0; i < id.length(); i++) h = 31 * h + id.charAt(i);
+            return h;
         }
 
         @Override

@@ -72,18 +72,13 @@ public class TodoWidget extends AppWidgetProvider {
             String resolvedId = WidgetTaskOps.applyLocalAndRecord(
                     context, noteId, opType, itemIndex, itemId, itemText, null, desiredChecked);
             if (resolvedId != null && !resolvedId.isEmpty()) {
-                // Taps arrive as foreground broadcasts, which must finish within 10 s. Hand the network
-                // sync to a normal background broadcast (60 s) so a slow connection can't time out.
                 WidgetCloudSyncHelper.markDirtyNote(context, resolvedId);
-                Intent syncIntent = new Intent(context, TodoWidget.class);
-                syncIntent.setAction(ACTION_SYNC_CLOUD);
-                syncIntent.putExtra("note_id", resolvedId);
-                context.sendBroadcast(syncIntent);
+                WidgetSyncJobService.schedule(context, 1500);
             }
         } else if (ACTION_SYNC_CLOUD.equals(action)) {
             String noteId = intent.getStringExtra("note_id");
-            PendingResult pendingResult = goAsync();
-            WidgetCloudSyncHelper.enqueueCloudSyncAsync(context, noteId, pendingResult);
+            WidgetCloudSyncHelper.markDirtyNote(context, noteId);
+            WidgetSyncJobService.schedule(context, 300);
         }
     }
 
@@ -126,8 +121,7 @@ public class TodoWidget extends AppWidgetProvider {
         // Pull checklist changes made on other devices / web so the widget never shows a stale list
         // (also pushes any widget edits still waiting from an earlier offline tap).
         if (WidgetCloudSyncHelper.shouldRefreshFromCloud(context)) {
-            PendingResult pendingResult = goAsync();
-            WidgetCloudSyncHelper.refreshFromCloudAsync(context, pendingResult);
+            WidgetSyncJobService.schedule(context, 0);
         }
     }
 
@@ -178,15 +172,15 @@ public class TodoWidget extends AppWidgetProvider {
         boolean isLightFg = WidgetAppearance.isLightForeground(context);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_todo_list);
 
-        // Apply customizable background preset, opacity, border, and contrast colors
-        WidgetAppearance.applyWidgetContainer(context, views, R.id.widget_todo_bg_fill, R.id.widget_todo_bg_border);
+        // Background color and opacity chosen in the app
+        WidgetAppearance.applyBackground(context, views, R.id.widget_todo_bg_fill);
         views.setTextColor(R.id.widget_todo_title, WidgetAppearance.primaryTextColor(isLightFg));
         views.setImageViewResource(R.id.widget_todo_btn_switch, R.drawable.ic_widget_switch_list);
         views.setInt(R.id.widget_todo_btn_switch, "setColorFilter", WidgetAppearance.secondaryTextColor(isLightFg));
         views.setInt(R.id.widget_todo_btn_add, "setBackgroundResource",
                 isLightFg ? R.drawable.widget_circle_button_dark : R.drawable.widget_circle_button);
         views.setInt(R.id.widget_todo_divider, "setBackgroundColor",
-                WidgetAppearance.dividerColor(context, isLightFg));
+                WidgetAppearance.dividerColor(isLightFg));
         views.setTextColor(R.id.widget_todo_empty, WidgetAppearance.secondaryTextColor(isLightFg));
 
         views.setTextViewText(R.id.widget_todo_title, (noteTitle == null || noteTitle.isEmpty()) ? "To-Do List" : noteTitle);

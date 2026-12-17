@@ -1,6 +1,5 @@
 package com.ahmedfarook.notesapp;
 
-import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.util.Base64;
@@ -120,26 +119,23 @@ public final class WidgetCloudSyncHelper {
             .apply();
     }
 
-    public static void enqueueCloudSyncAsync(
-            final Context context,
-            final String noteId,
-            final BroadcastReceiver.PendingResult pendingResult
-    ) {
-        final Context appContext = context.getApplicationContext();
-        markDirtyNote(appContext, noteId);
+    interface SyncCallback {
+        void onDone(boolean needsRetry);
+    }
 
+    /** Uploads waiting widget edits, then pulls changes made elsewhere. Called by WidgetSyncJobService. */
+    static void syncAsync(Context context, SyncCallback callback) {
+        final Context appContext = context.getApplicationContext();
         SYNC_EXECUTOR.execute(() -> {
             try {
                 syncDirtyChecklistsNow(appContext);
                 pullChecklistsFromCloudNow(appContext);
             } catch (Exception e) {
-                Log.w(TAG, "Background widget cloud sync error", e);
+                Log.w(TAG, "Widget cloud sync error", e);
             } finally {
-                if (pendingResult != null) {
-                    try {
-                        pendingResult.finish();
-                    } catch (Exception ignored) {}
-                }
+                SharedPreferences prefs = appContext.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+                boolean signedIn = !prefs.getString(KEY_CLOUD_ACCESS_TOKEN, "").isEmpty();
+                callback.onDone(signedIn && !readDirtyNoteIds(prefs).isEmpty());
             }
         });
     }
@@ -184,24 +180,6 @@ public final class WidgetCloudSyncHelper {
         long last = prefs.getLong(KEY_CLOUD_LAST_PULL_AT, 0L);
         return System.currentTimeMillis() - last >= AUTO_PULL_MIN_INTERVAL_MS
                 || !readDirtyNoteIds(prefs).isEmpty();
-    }
-
-    public static void refreshFromCloudAsync(final Context context, final BroadcastReceiver.PendingResult pendingResult) {
-        final Context appContext = context.getApplicationContext();
-        SYNC_EXECUTOR.execute(() -> {
-            try {
-                syncDirtyChecklistsNow(appContext);
-                pullChecklistsFromCloudNow(appContext);
-            } catch (Exception e) {
-                Log.w(TAG, "Widget cloud refresh error", e);
-            } finally {
-                if (pendingResult != null) {
-                    try {
-                        pendingResult.finish();
-                    } catch (Exception ignored) {}
-                }
-            }
-        });
     }
 
     /** Holds the connection details, refreshing the access token on demand. */
@@ -317,7 +295,8 @@ public final class WidgetCloudSyncHelper {
             // Newest first for checklists the widget hasn't seen yet
             java.util.Collections.sort(liveOrdered, (a, b) -> Long.compare(b.updatedAt, a.updatedAt));
 
-            boolean changed;
+            JSONArray before;
+            JSONArray after;
             synchronized (WidgetTaskOps.LOCK) {
                 JSONArray ops = WidgetTaskOps.readOps(prefs);
                 JSONArray current = new JSONArray(prefs.getString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, "[]"));
@@ -342,7 +321,8 @@ public final class WidgetCloudSyncHelper {
                     if (!placed.contains(rc.id)) next.put(snapshotFromRemote(rc, ops));
                 }
 
-                changed = !next.toString().equals(current.toString());
+                before = current;
+                after = next;
                 SharedPreferences.Editor editor = prefs.edit();
                 editor.putString(TodoWidget.KEY_ALL_CHECKLISTS_JSON, next.toString());
 
@@ -358,7 +338,7 @@ public final class WidgetCloudSyncHelper {
                 editor.apply();
             }
 
-            if (changed) WidgetTaskOps.notifyAllTodoWidgets(context);
+            WidgetTaskOps.refreshForChange(context, before, after);
         } catch (Exception e) {
             Log.w(TAG, "Failed pulling checklists for widget", e);
         }

@@ -16,7 +16,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ScrollView;
@@ -37,29 +36,11 @@ public class TodoWidgetConfigureActivity extends Activity {
     private int mAppWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
     private boolean showingAppearance = false;
 
-    private String selectedPreset = "auto";
-    private int selectedOpacity = 100;
-    private String selectedTextMode = "auto";
-    private boolean selectedBorder = true;
+    private final List<Button> colorButtons = new ArrayList<>();
 
-    private final List<Button> presetButtons = new ArrayList<>();
-    private final List<Button> textModeButtons = new ArrayList<>();
-
-    private static final String[][] PRESET_OPTIONS = new String[][] {
-        {"auto", "Match App"},
-        {"paper", "Paper"},
-        {"slate", "Dark"},
-        {"white", "White"},
-        {"black", "AMOLED"},
-        {"ocean", "Ocean"},
-        {"sand", "Sand"},
-        {"forest", "Forest"}
-    };
-
-    private static final String[][] TEXT_MODE_OPTIONS = new String[][] {
-        {"auto", "Auto"},
-        {"light", "Light Ink"},
-        {"dark", "Dark Ink"}
+    private static final String[][] COLOR_OPTIONS = new String[][] {
+        {WidgetAppearance.INDIGO, "Indigo"},
+        {WidgetAppearance.PARCHMENT, "Parchment"}
     };
 
     private static class ChecklistOption {
@@ -165,7 +146,7 @@ public class TodoWidgetConfigureActivity extends Activity {
                 if (heading != null) heading.setText("Widget Appearance");
             } else {
                 if (appearancePanel != null) appearancePanel.setVisibility(View.GONE);
-                btnToggleAppearance.setText("Style & Opacity");
+                btnToggleAppearance.setText("Appearance");
                 if (heading != null) heading.setText("Select a Checklist");
                 if (options.isEmpty()) {
                     emptyState.setVisibility(View.VISIBLE);
@@ -216,116 +197,50 @@ public class TodoWidgetConfigureActivity extends Activity {
         }
     }
 
-    private void setupAppearanceControls(boolean isDark) {
-        selectedPreset = WidgetAppearance.getBgPreset(this);
-        selectedOpacity = WidgetAppearance.getOpacity(this);
-        selectedTextMode = WidgetAppearance.getTextMode(this);
-        selectedBorder = WidgetAppearance.isShowBorder(this);
+    private void saveAppearance(String color, int opacity) {
+        WidgetAppearance.save(this, color, opacity);
+        NotesWidgetPlugin.refreshAllWidgetsStatic(this);
+    }
 
+    private void setupAppearanceControls(boolean isDark) {
         TextView lblOpacity = findViewById(R.id.lbl_opacity);
         TextView txtOpacityVal = findViewById(R.id.txt_opacity_value);
         SeekBar seekOpacity = findViewById(R.id.seek_widget_opacity);
-        TextView lblBg = findViewById(R.id.lbl_bg_style);
-        TextView lblText = findViewById(R.id.lbl_text_mode);
-        TextView lblBorder = findViewById(R.id.lbl_show_border);
-        CheckBox chkBorder = findViewById(R.id.chk_show_border);
-        Button btnApply = findViewById(R.id.btn_apply_appearance);
-        LinearLayout row1 = findViewById(R.id.bg_preset_row_1);
-        LinearLayout row2 = findViewById(R.id.bg_preset_row_2);
-        LinearLayout textRow = findViewById(R.id.text_mode_row);
+        TextView lblColor = findViewById(R.id.lbl_color);
+        LinearLayout colorRow = findViewById(R.id.color_row);
 
         int titleColor = Color.parseColor(isDark ? "#E8EEF3" : "#1C2B36");
-        int accentColor = Color.parseColor(isDark ? "#7EAAD0" : "#213A50");
-        if (lblOpacity != null) lblOpacity.setTextColor(titleColor);
-        if (txtOpacityVal != null) txtOpacityVal.setTextColor(accentColor);
-        if (lblBg != null) lblBg.setTextColor(titleColor);
-        if (lblText != null) lblText.setTextColor(titleColor);
-        if (lblBorder != null) lblBorder.setTextColor(titleColor);
-        if (btnApply != null) {
-            btnApply.setBackgroundResource(isDark ? R.drawable.widget_btn_action_bg_dark : R.drawable.widget_btn_action_bg);
-        }
+        lblOpacity.setTextColor(titleColor);
+        lblColor.setTextColor(titleColor);
+        txtOpacityVal.setTextColor(Color.parseColor(isDark ? "#8AA0B4" : "#5A6E82"));
 
-        if (seekOpacity != null && txtOpacityVal != null) {
-            seekOpacity.setProgress(selectedOpacity);
-            txtOpacityVal.setText(selectedOpacity + "%");
-            seekOpacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                @Override
-                public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                    selectedOpacity = progress;
-                    txtOpacityVal.setText(progress + "%");
-                }
-                @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-                @Override public void onStopTrackingTouch(SeekBar seekBar) {
-                    WidgetAppearance.saveAppearance(TodoWidgetConfigureActivity.this, selectedPreset, selectedOpacity, selectedTextMode, selectedBorder);
-                    NotesWidgetPlugin.refreshAllWidgetsStatic(TodoWidgetConfigureActivity.this);
-                }
-            });
-        }
-
-        if (chkBorder != null) {
-            chkBorder.setChecked(selectedBorder);
-            chkBorder.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                selectedBorder = isChecked;
-                WidgetAppearance.saveAppearance(this, selectedPreset, selectedOpacity, selectedTextMode, selectedBorder);
-                NotesWidgetPlugin.refreshAllWidgetsStatic(this);
-            });
-        }
-
-        presetButtons.clear();
-        if (row1 != null && row2 != null) {
-            row1.removeAllViews();
-            row2.removeAllViews();
-            for (int i = 0; i < PRESET_OPTIONS.length; i++) {
-                final String code = PRESET_OPTIONS[i][0];
-                final String label = PRESET_OPTIONS[i][1];
-                Button btn = createChipButton(label, isDark);
-                btn.setTag(code);
-                btn.setOnClickListener(v -> {
-                    selectedPreset = code;
-                    updateChipSelections(isDark);
-                    WidgetAppearance.saveAppearance(this, selectedPreset, selectedOpacity, selectedTextMode, selectedBorder);
-                    NotesWidgetPlugin.refreshAllWidgetsStatic(this);
-                });
-                presetButtons.add(btn);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(4, 0, 4, 0);
-                (i < 4 ? row1 : row2).addView(btn, lp);
+        int opacity = WidgetAppearance.getOpacity(this);
+        seekOpacity.setProgress(opacity);
+        txtOpacityVal.setText(opacity + "%");
+        seekOpacity.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                txtOpacityVal.setText(progress + "%");
             }
-        }
-
-        textModeButtons.clear();
-        if (textRow != null) {
-            textRow.removeAllViews();
-            for (String[] opt : TEXT_MODE_OPTIONS) {
-                final String code = opt[0];
-                final String label = opt[1];
-                Button btn = createChipButton(label, isDark);
-                btn.setTag(code);
-                btn.setOnClickListener(v -> {
-                    selectedTextMode = code;
-                    updateChipSelections(isDark);
-                    WidgetAppearance.saveAppearance(this, selectedPreset, selectedOpacity, selectedTextMode, selectedBorder);
-                    NotesWidgetPlugin.refreshAllWidgetsStatic(this);
-                });
-                textModeButtons.add(btn);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(4, 0, 4, 0);
-                textRow.addView(btn, lp);
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                saveAppearance(null, seekBar.getProgress());
             }
-        }
+        });
 
+        for (String[] option : COLOR_OPTIONS) {
+            Button btn = createChipButton(option[1], isDark);
+            btn.setTag(option[0]);
+            btn.setOnClickListener(v -> {
+                saveAppearance(option[0], seekOpacity.getProgress());
+                updateChipSelections(isDark);
+            });
+            colorButtons.add(btn);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(4, 0, 4, 0);
+            colorRow.addView(btn, lp);
+        }
         updateChipSelections(isDark);
-
-        if (btnApply != null) {
-            btnApply.setOnClickListener(v -> {
-                WidgetAppearance.saveAppearance(this, selectedPreset, selectedOpacity, selectedTextMode, selectedBorder);
-                NotesWidgetPlugin.refreshAllWidgetsStatic(this);
-                Intent resultValue = new Intent();
-                resultValue.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, mAppWidgetId);
-                setResult(RESULT_OK, resultValue);
-                finish();
-            });
-        }
     }
 
     private Button createChipButton(String label, boolean isDark) {
@@ -341,14 +256,8 @@ public class TodoWidgetConfigureActivity extends Activity {
     }
 
     private void updateChipSelections(boolean isDark) {
-        for (Button btn : presetButtons) {
-            boolean active = selectedPreset.equals(btn.getTag());
-            styleChip(btn, active, isDark);
-        }
-        for (Button btn : textModeButtons) {
-            boolean active = selectedTextMode.equals(btn.getTag());
-            styleChip(btn, active, isDark);
-        }
+        String selected = WidgetAppearance.getColor(this);
+        for (Button btn : colorButtons) styleChip(btn, selected.equals(btn.getTag()), isDark);
     }
 
     private void styleChip(Button btn, boolean active, boolean isDark) {

@@ -6,113 +6,51 @@ import android.graphics.Color;
 import android.view.View;
 import android.widget.RemoteViews;
 
-/**
- * Centralized widget appearance configuration and RemoteViews styling helper
- * (background preset, 0-100% opacity, text contrast mode, and outline border visibility).
- */
+/** Widget look: one of the two app colors, plus background opacity. Text color follows the color. */
 public final class WidgetAppearance {
 
-    public static final String KEY_WIDGET_BG_PRESET = "widget_bg_preset";
-    public static final String KEY_WIDGET_OPACITY = "widget_opacity";
-    public static final String KEY_WIDGET_TEXT_MODE = "widget_text_mode";
-    public static final String KEY_WIDGET_SHOW_BORDER = "widget_show_border";
+    public static final String INDIGO = "indigo";
+    public static final String PARCHMENT = "parchment";
 
-    public static final String KEY_WIDGET_ICON_STYLE = "widget_icon_style";
-    public static final String ICON_WHITE = "white";
-    public static final String ICON_CLASSIC = "classic";
+    private static final String KEY_WIDGET_BG_PRESET = "widget_bg_preset";
+    private static final String KEY_WIDGET_OPACITY = "widget_opacity";
 
     private WidgetAppearance() {}
 
-    /** Look of the home-screen icon widget: the bare white "t", or the regular app icon. */
-    public static String getIconStyle(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        return ICON_CLASSIC.equals(prefs.getString(KEY_WIDGET_ICON_STYLE, ICON_WHITE)) ? ICON_CLASSIC : ICON_WHITE;
+    private static SharedPreferences prefs(Context context) {
+        return context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
     }
 
-    public static void saveIconStyle(Context context, String style) {
-        context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE).edit()
-            .putString(KEY_WIDGET_ICON_STYLE, ICON_CLASSIC.equals(style) ? ICON_CLASSIC : ICON_WHITE)
-            .apply();
-    }
-
-    public static String getBgPreset(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        return prefs.getString(KEY_WIDGET_BG_PRESET, "auto");
+    /** INDIGO or PARCHMENT. Follows the app theme until one is picked; maps colors from older versions. */
+    public static String getColor(Context context) {
+        switch (prefs(context).getString(KEY_WIDGET_BG_PRESET, "auto")) {
+            case PARCHMENT:
+            case "paper":
+            case "white":
+            case "sand":
+                return PARCHMENT;
+            case "auto":
+                return TodoWidget.isDarkTheme(context) ? INDIGO : PARCHMENT;
+            default:
+                return INDIGO;
+        }
     }
 
     public static int getOpacity(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        int raw = prefs.getInt(KEY_WIDGET_OPACITY, 100);
-        return Math.max(0, Math.min(100, raw));
+        return Math.max(0, Math.min(100, prefs(context).getInt(KEY_WIDGET_OPACITY, 100)));
     }
 
-    public static String getTextMode(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        return prefs.getString(KEY_WIDGET_TEXT_MODE, "auto");
+    /** @param color INDIGO or PARCHMENT, or null to leave it unchanged */
+    public static void save(Context context, String color, int opacity) {
+        SharedPreferences.Editor editor = prefs(context).edit()
+                .putInt(KEY_WIDGET_OPACITY, Math.max(0, Math.min(100, opacity)));
+        if (INDIGO.equals(color) || PARCHMENT.equals(color)) editor.putString(KEY_WIDGET_BG_PRESET, color);
+        editor.apply();
     }
 
-    public static boolean isShowBorder(Context context) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        return prefs.getBoolean(KEY_WIDGET_SHOW_BORDER, true);
-    }
-
-    public static void saveAppearance(Context context, String preset, int opacity, String textMode, boolean showBorder) {
-        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit()
-            .putString(KEY_WIDGET_BG_PRESET, preset != null && !preset.isEmpty() ? preset : "auto")
-            .putInt(KEY_WIDGET_OPACITY, Math.max(0, Math.min(100, opacity)))
-            .putString(KEY_WIDGET_TEXT_MODE, textMode != null && !textMode.isEmpty() ? textMode : "auto")
-            .putBoolean(KEY_WIDGET_SHOW_BORDER, showBorder)
-            .apply();
-    }
-
-    public static boolean isLightPresetSurface(Context context, String preset) {
-        if ("paper".equals(preset) || "white".equals(preset) || "sand".equals(preset)) {
-            return true;
-        }
-        if ("slate".equals(preset) || "black".equals(preset) || "ocean".equals(preset)
-                || "forest".equals(preset) || "plum".equals(preset)) {
-            return false;
-        }
-        return !TodoWidget.isDarkTheme(context);
-    }
-
-    /**
-     * Returns true when text/checkboxes/icons should render bright for dark or translucent-over-dark surfaces.
-     */
+    /** True when text and icons should be light (indigo background). */
     public static boolean isLightForeground(Context context) {
-        String textMode = getTextMode(context);
-        if ("light".equals(textMode)) return true;
-        if ("dark".equals(textMode)) return false;
-        return !isLightPresetSurface(context, getBgPreset(context));
-    }
-
-    public static int resolveBackgroundColor(Context context, String preset) {
-        if ("paper".equals(preset)) return Color.parseColor("#FAF6EF");
-        if ("slate".equals(preset)) return Color.parseColor("#16202A");
-        if ("white".equals(preset)) return Color.parseColor("#FFFFFF");
-        if ("black".equals(preset)) return Color.parseColor("#0B0D10");
-        if ("ocean".equals(preset)) return Color.parseColor("#142C42");
-        if ("sand".equals(preset)) return Color.parseColor("#EFE3CE");
-        if ("forest".equals(preset)) return Color.parseColor("#162920");
-        if ("plum".equals(preset)) return Color.parseColor("#261B2E");
-        return TodoWidget.isDarkTheme(context)
-            ? Color.parseColor("#16202A")
-            : Color.parseColor("#FAF6EF");
-    }
-
-    public static int resolveBorderColor(Context context, String preset, boolean lightForeground) {
-        if ("paper".equals(preset)) return Color.parseColor("#DFD3C0");
-        if ("slate".equals(preset)) return Color.parseColor("#223344");
-        if ("white".equals(preset)) return Color.parseColor("#D1D5DB");
-        if ("black".equals(preset)) return Color.parseColor("#2E343B");
-        if ("ocean".equals(preset)) return Color.parseColor("#2C5275");
-        if ("sand".equals(preset)) return Color.parseColor("#D2C0A4");
-        if ("forest".equals(preset)) return Color.parseColor("#2A4B3B");
-        if ("plum".equals(preset)) return Color.parseColor("#473457");
-        return lightForeground
-            ? Color.parseColor("#2E4458")
-            : Color.parseColor("#DFD3C0");
+        return INDIGO.equals(getColor(context));
     }
 
     public static int primaryTextColor(boolean lightForeground) {
@@ -123,43 +61,20 @@ public final class WidgetAppearance {
         return Color.parseColor(lightForeground ? "#B4C6D6" : "#5A6E82");
     }
 
+    /** Keep in step with res/color/widget_task_done*.xml */
     public static int completedTextColor(boolean lightForeground) {
         return Color.parseColor(lightForeground ? "#8FA4B8" : "#8AA0B4");
     }
 
-    public static int dividerColor(Context context, boolean lightForeground) {
-        int opacity = getOpacity(context);
-        int alpha = opacity > 0 ? 185 : 95;
-        return lightForeground
-            ? Color.argb(alpha, 255, 255, 255)
-            : Color.argb(alpha, 33, 58, 80);
+    public static int dividerColor(boolean lightForeground) {
+        return lightForeground ? Color.argb(50, 255, 255, 255) : Color.argb(45, 33, 58, 80);
     }
 
-    public static void applyWidgetContainer(Context context, RemoteViews views, int fillViewId, int borderViewId) {
-        String preset = getBgPreset(context);
-        int opacity = getOpacity(context);
-        boolean showBorder = isShowBorder(context);
-        boolean lightFg = isLightForeground(context);
-
-        int bgColor = resolveBackgroundColor(context, preset);
-        int borderColor = resolveBorderColor(context, preset, lightFg);
-        int fillAlpha = Math.max(0, Math.min(255, Math.round(opacity * 2.55f)));
-
-        if (fillAlpha <= 0) {
-            views.setViewVisibility(fillViewId, View.INVISIBLE);
-        } else {
-            views.setViewVisibility(fillViewId, View.VISIBLE);
-            views.setInt(fillViewId, "setColorFilter", bgColor);
-            views.setInt(fillViewId, "setImageAlpha", fillAlpha);
-        }
-
-        if (!showBorder) {
-            views.setViewVisibility(borderViewId, View.GONE);
-        } else {
-            int borderAlpha = Math.max(95, fillAlpha);
-            views.setViewVisibility(borderViewId, View.VISIBLE);
-            views.setInt(borderViewId, "setColorFilter", borderColor);
-            views.setInt(borderViewId, "setImageAlpha", borderAlpha);
-        }
+    public static void applyBackground(Context context, RemoteViews views, int fillViewId) {
+        int alpha = Math.round(getOpacity(context) * 2.55f);
+        views.setViewVisibility(fillViewId, alpha <= 0 ? View.INVISIBLE : View.VISIBLE);
+        views.setInt(fillViewId, "setColorFilter",
+                Color.parseColor(isLightForeground(context) ? "#213A50" : "#FAF6EF"));
+        views.setInt(fillViewId, "setImageAlpha", alpha);
     }
 }

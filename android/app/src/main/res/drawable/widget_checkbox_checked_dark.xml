@@ -4,11 +4,11 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#4B708B"
+        android:fillColor="#7EAAD0"
         android:pathData="M12,2.4 A9.6,9.6 0 1,0 12,21.6 A9.6,9.6 0 1,0 12,2.4 Z" />
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
+        android:strokeColor="#172A3C"
         android:strokeWidth="2.3"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"

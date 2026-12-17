@@ -4,6 +4,10 @@ import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -313,7 +317,7 @@ public final class WidgetTaskOps {
                     JSONObject target = baseItems.getJSONObject(idx);
                     if ("toggle".equals(type) && desiredChecked != null
                             && target.optBoolean("checked", false) == desiredChecked) {
-                        notifyTodoListsChanged(context);
+                        refreshAfterTick(context);
                         return ""; // already in that state
                     }
                     op.put("itemId", target.optString("id", ""));
@@ -351,13 +355,85 @@ public final class WidgetTaskOps {
             }
         }
 
-        // Only refresh the list rows (fast) — no full widget rebuild on every tap
-        notifyTodoListsChanged(context);
+        // Only the list rows, never a full widget rebuild
+        if ("toggle".equals(type)) refreshAfterTick(context); else notifyTodoListsChanged(context);
         return resolvedId;
+    }
+
+    /** How long after the last tick the list settles (done tasks move down, unticked ones move up). */
+    private static final long SETTLE_DELAY_MS = 800;
+    private static final String KEY_LIST_REFRESH_PENDING = "widget_list_refresh_pending";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static volatile long lastTickAt = 0;
+    private static Runnable pendingSettle;
+
+    /**
+     * After a tick the rows on screen are already correct (Android 12+), so wait until the user stops
+     * tapping before reordering. Refreshing after every tick would move rows under their finger.
+     */
+    private static void refreshAfterTick(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            notifyTodoListsChanged(context);
+            return;
+        }
+        lastTickAt = SystemClock.elapsedRealtime();
+        context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_LIST_REFRESH_PENDING, true).apply();
+        postRefresh(context, SETTLE_DELAY_MS);
+    }
+
+    private static synchronized void postRefresh(Context context, long delay) {
+        final Context app = context.getApplicationContext();
+        if (pendingSettle != null) MAIN.removeCallbacks(pendingSettle);
+        pendingSettle = () -> notifyTodoListsChanged(app);
+        MAIN.postDelayed(pendingSettle, delay);
+    }
+
+    /** Refresh for background changes: never interrupts someone who is still ticking tasks. */
+    static void refreshListsWhenIdle(Context context) {
+        long sinceTick = SystemClock.elapsedRealtime() - lastTickAt;
+        postRefresh(context, lastTickAt == 0 ? 0 : Math.max(0, SETTLE_DELAY_MS - sinceTick));
+    }
+
+    /** Catches up if Android ended the process between a tick and its delayed refresh. */
+    static void refreshListsIfPending(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs.getBoolean(KEY_LIST_REFRESH_PENDING, false)) refreshListsWhenIdle(context);
+    }
+
+    /** What the widget shows, without timestamps: equal signatures mean there is nothing to redraw. */
+    static String signature(JSONArray checklists, boolean withItems) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < checklists.length(); i++) {
+            JSONObject note = checklists.optJSONObject(i);
+            if (note == null) continue;
+            sb.append(JSONObject.quote(note.optString("id", ""))).append(JSONObject.quote(note.optString("title", "")));
+            JSONArray items = withItems ? copy(note.optJSONArray("items")) : new JSONArray();
+            ensureIds(items);
+            for (int j = 0; j < items.length(); j++) {
+                JSONObject it = items.optJSONObject(j);
+                sb.append(JSONObject.quote(it.optString("id", ""))).append(JSONObject.quote(it.optString("text", "")))
+                        .append(it.optBoolean("checked", false) ? '1' : '0');
+            }
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Redraws only what differs between two snapshots: nothing, just the rows, or the whole widget. */
+    static void refreshForChange(Context context, JSONArray before, JSONArray after) {
+        if (signature(before, true).equals(signature(after, true))) return;
+        if (signature(before, false).equals(signature(after, false))) {
+            refreshListsWhenIdle(context);
+        } else {
+            notifyAllTodoWidgets(context);
+        }
     }
 
     public static void notifyTodoListsChanged(Context context) {
         try {
+            context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit().remove(KEY_LIST_REFRESH_PENDING).apply();
             AppWidgetManager mgr = AppWidgetManager.getInstance(context);
             int[] ids = mgr.getAppWidgetIds(new ComponentName(context, TodoWidget.class));
             if (ids != null && ids.length > 0) {
@@ -372,9 +448,8 @@ public final class WidgetTaskOps {
             int[] ids = mgr.getAppWidgetIds(new ComponentName(context, TodoWidget.class));
             if (ids != null && ids.length > 0) {
                 for (int id : ids) {
-                    TodoWidget.updateAppWidget(context, mgr, id);
+                    TodoWidget.updateAppWidget(context, mgr, id); // also refreshes the rows
                 }
-                mgr.notifyAppWidgetViewDataChanged(ids, R.id.widget_todo_listview);
             }
         } catch (Exception ignored) {}
     }

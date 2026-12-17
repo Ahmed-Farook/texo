@@ -163,7 +163,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-4 space-y-5 overflow-y-auto">
-          {/* Customization (Android only: home screen widgets and icon) */}
+          {/* Customization (Android only: home screen widgets) */}
           {Capacitor.isNativePlatform() && (
             <section className="space-y-2">
               <SectionTitle>Customization</SectionTitle>
@@ -178,7 +178,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 >
                   <span className="flex items-center gap-2.5">
                     <SlidersHorizontal size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
-                    Home screen widgets and icon
+                    Widgets
                   </span>
                   <ChevronRight size={15} className="text-neutral-400" />
                 </button>

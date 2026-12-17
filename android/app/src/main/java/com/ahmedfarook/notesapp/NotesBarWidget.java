@@ -35,7 +35,7 @@ public class NotesBarWidget extends AppWidgetProvider {
             PendingIntent newNotePending = PendingIntent.getActivity(context, 2, newNoteIntent, flags);
 
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_notes_bar);
-            WidgetAppearance.applyWidgetContainer(context, views, R.id.widget_bar_bg_fill, R.id.widget_bar_bg_border);
+            WidgetAppearance.applyBackground(context, views, R.id.widget_bar_bg_fill);
             views.setTextColor(R.id.widget_notes_bar_sub, WidgetAppearance.primaryTextColor(isLightFg));
             views.setInt(R.id.widget_bar_btn_new, "setBackgroundResource",
                     isLightFg ? R.drawable.widget_circle_button_dark : R.drawable.widget_circle_button);

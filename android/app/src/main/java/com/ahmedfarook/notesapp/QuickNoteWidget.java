@@ -33,7 +33,7 @@ public class QuickNoteWidget extends AppWidgetProvider {
             PendingIntent pendingIntent = PendingIntent.getActivity(context, 0, intent, flags);
 
             RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_quick_note);
-            WidgetAppearance.applyWidgetContainer(context, views, R.id.widget_quick_bg_fill, R.id.widget_quick_bg_border);
+            WidgetAppearance.applyBackground(context, views, R.id.widget_quick_bg_fill);
             views.setInt(R.id.widget_quick_note_icon, "setBackgroundResource",
                     isLightFg ? R.drawable.widget_circle_button_dark : R.drawable.widget_circle_button);
             views.setTextColor(R.id.widget_quick_note_label, WidgetAppearance.primaryTextColor(isLightFg));

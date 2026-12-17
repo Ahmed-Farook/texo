@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Task row for Android 12+. Ticking must look finished the instant it is tapped, before the app is
+    even running, so everything that changes is tied to the CheckBox's own checked state:
+      1. the plain task text (never struck)
+      2. a full-width CheckBox on top drawing the box, plus the same text struck through. Its text
+         color is transparent while unchecked and the "done" color while checked.
+      3. transparent touch areas for edit and delete. Taps on the left fall through to the CheckBox.
+    Layers 1 and 2 must keep identical text attributes so the glyphs line up exactly.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_todo_item_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/widget_todo_item_text"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:minHeight="42dp"
+        android:gravity="top|start"
+        android:paddingStart="39dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="50dp"
+        android:paddingBottom="10dp"
+        android:textAppearance="@android:style/TextAppearance.DeviceDefault.Small"
+        android:textSize="15.5sp"
+        android:lineSpacingExtra="3dp"
+        android:includeFontPadding="true"
+        android:breakStrategy="simple"
+        android:hyphenationFrequency="none"
+        android:maxLines="3"
+        android:ellipsize="end"
+        android:importantForAccessibility="no" />
+
+    <CheckBox
+        android:id="@+id/widget_todo_item_checkbox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:minHeight="42dp"
+        android:gravity="top|start"
+        android:paddingStart="39dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="50dp"
+        android:paddingBottom="10dp"
+        android:textAppearance="@android:style/TextAppearance.DeviceDefault.Small"
+        android:textSize="15.5sp"
+        android:lineSpacingExtra="3dp"
+        android:includeFontPadding="true"
+        android:breakStrategy="simple"
+        android:hyphenationFrequency="none"
+        android:maxLines="3"
+        android:ellipsize="end"
+        android:button="@null"
+        android:background="@drawable/widget_checkbox_toggle_dark"
+        android:textColor="@color/widget_task_done_dark" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
+
+        <FrameLayout
+            android:layout_width="39dp"
+            android:layout_height="match_parent" />
+
+        <FrameLayout
+            android:id="@+id/widget_todo_item_edit_area"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:contentDescription="Edit task" />
+
+        <ImageView
+            android:id="@+id/widget_todo_item_delete"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_gravity="center_vertical"
+            android:padding="11dp"
+            android:src="@drawable/ic_widget_delete"
+            android:contentDescription="Delete task" />
+    </LinearLayout>
+</FrameLayout>
