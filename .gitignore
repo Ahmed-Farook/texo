@@ -29,3 +29,7 @@ release
 *.sln
 *.sw?
 
+
+# macOS widget build output
+mac-widget/out
+xcuserdata

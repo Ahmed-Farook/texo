@@ -1,6 +1,6 @@
 {
   "name": "texo",
-  "version": "0.2.94",
+  "version": "0.2.95",
   "description": "texō cross-platform note taking application",
   "author": "Ahmed Farook",
   "license": "MIT",
@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "mac:dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && VITE_DEV_SERVER=true env -u ELECTRON_RUN_AS_NODE electron electron/main.cjs\"",
     "mac:start": "env -u ELECTRON_RUN_AS_NODE electron electron/main.cjs",
-    "mac:build": "npm run build && electron-builder --mac",
+    "mac:widget": "bash mac-widget/build.sh",
+    "mac:build": "npm run build && npm run mac:widget && electron-builder --mac",
     "win:build": "npm run build && electron-builder --win --publish never",
     "android:sync": "npm run build && npx cap sync android",
     "android:open": "npx cap open android",
@@ -42,8 +43,29 @@
       "identity": "-",
       "extendInfo": {
         "CFBundleDisplayName": "texō",
-        "CFBundleName": "texo"
-      }
+        "CFBundleName": "texo",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "com.ahmedfarook.notesapp",
+            "CFBundleURLSchemes": [
+              "texo"
+            ]
+          }
+        ]
+      },
+      "extraFiles": [
+        {
+          "from": "mac-widget/out/TexoWidget.appex",
+          "to": "PlugIns/TexoWidget.appex"
+        },
+        {
+          "from": "mac-widget/out/texo-widget-reload",
+          "to": "MacOS/texo-widget-reload"
+        }
+      ],
+      "signIgnore": [
+        "PlugIns/TexoWidget\\.appex"
+      ]
     },
     "win": {
       "target": [

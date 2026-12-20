@@ -34,6 +34,10 @@ const { spawn, execSync } = require('child_process');
 app.setName('texō');
 
 let mainWindow = null;
+let isQuitting = false;
+let startHidden = false;
+const pendingUrls = [];
+const widget = process.platform === 'darwin' ? require('./widget.cjs') : null;
 const isDev = !app.isPackaged && process.env.VITE_DEV_SERVER === 'true';
 
 function createWindow() {
@@ -61,7 +65,20 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
+    if (!startHidden) mainWindow.show();
+  });
+
+  // On Mac, closing the window only hides it: the page keeps running so the widget stays in sync
+  mainWindow.on('close', (event) => {
+    if (!isMac || isQuitting) return;
+    event.preventDefault();
+    mainWindow.webContents.send('window:hidden');
+    if (mainWindow.isFullScreen()) {
+      mainWindow.once('leave-full-screen', () => mainWindow?.hide());
+      mainWindow.setFullScreen(false);
+    } else {
+      mainWindow.hide();
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -71,6 +88,11 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // The window may be hidden, so nobody would notice a crashed page (and a widget that stopped syncing)
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason !== 'clean-exit' && !isQuitting) mainWindow?.webContents.reload();
   });
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
@@ -638,13 +660,44 @@ fi
   }
 });
 
-app.whenReady().then(() => {
-  createWindow();
+function showMainWindow() {
+  startHidden = false;
+  if (!mainWindow) return createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+}
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
+function openUrl(url) {
+  if (widget?.handleUrl(url)) showMainWindow();
+}
+
+app.on('before-quit', () => {
+  isQuitting = true;
 });
+
+// Clicks on the Mac widget arrive as texo:// links
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  if (app.isReady() && mainWindow) openUrl(url);
+  else pendingUrls.push(url);
+});
+
+// A second copy would overwrite the first one's notes and widget data
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMainWindow);
+
+  app.whenReady().then(() => {
+    // Opened at login or by a click on the widget's + : work in the background, without the main window
+    startHidden = Boolean(widget) && (app.getLoginItemSettings().wasOpenedAtLogin || pendingUrls.length > 0);
+    widget?.setup({ getMainWindow: () => mainWindow, showMainWindow });
+    createWindow();
+    pendingUrls.splice(0).forEach(openUrl);
+
+    app.on('activate', showMainWindow);
+  });
+}
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

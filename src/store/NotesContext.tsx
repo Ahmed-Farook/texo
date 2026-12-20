@@ -65,6 +65,7 @@ import {
   syncNoteToAndroidWidget,
   syncPendingWidgetToggles,
   syncThemeToAndroid,
+  hasWidgets,
   getWidgetPinnedNoteId,
   setWidgetPinnedNoteId,
   consumePendingWidgetLaunch,
@@ -609,6 +610,21 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     };
   }, [applyPendingWidgetOps]);
 
+  // Mac widget: pick up its changes as they happen, and open the checklist clicked on it
+  useEffect(() => {
+    const widget = window.electronAPI?.widget;
+    if (!widget) return;
+    const stopWake = widget.onWake(() => applyPendingWidgetOps());
+    const stopLaunch = widget.onLaunch(() => processPendingWidgetLaunchRef.current());
+    return () => {
+      stopWake();
+      stopLaunch();
+    };
+  }, [applyPendingWidgetOps]);
+
+  // The Mac app keeps running with its window closed, so lock unlocked notes again when that happens
+  useEffect(() => window.electronAPI?.onWindowHidden?.(() => setUnlockedNoteIds(new Set())), []);
+
   // Fast background auto-sync whenever the window regains focus, becomes visible, or network comes online
   useEffect(() => {
     if (!user || !encryptionKey) return;
@@ -684,8 +700,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     if (Capacitor.isNativePlatform()) {
       StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
       StatusBar.setBackgroundColor({ color: theme === 'dark' ? '#151E28' : '#F2ECE0' }).catch(() => {});
-      syncThemeToAndroid(theme);
     }
+    syncThemeToAndroid(theme);
   }, [theme]);
 
   // Auto-purge notes in Recently Deleted older than 7 days
@@ -1209,7 +1225,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setMobileView('list');
   }, [setActiveNoteId]);
 
-  const hasInitialWidgetSyncCompletedRef = useRef(!Capacitor.isNativePlatform());
+  const hasInitialWidgetSyncCompletedRef = useRef(!hasWidgets());
 
   // Keep Android Home Screen Widget in sync with the user's latest checklist / note
   useEffect(() => {
@@ -1222,7 +1238,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // Wire up the widget-op applier: cloud pull first (when signed in), then replay remaining widget edits
   applyWidgetOpsRef.current = async () => {
-    if (!Capacitor.isNativePlatform()) return;
+    if (!hasWidgets()) return;
     if (user && encryptionKeyRef.current) {
       try {
         await syncWithCloud(false, true);

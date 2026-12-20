@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+    <style>
+      :root { --bg: #faf6ef; --field: #fff; --border: #dfd3c0; --text: #1c2b36; --muted: #5a6e82; --button: #213a50; }
+      .dark { --bg: #16202a; --field: #1c2733; --border: #2c4054; --text: #f2f6fa; --muted: #8aa0b4; --button: #345a7d; color-scheme: dark; }
+      * { box-sizing: border-box; }
+      body { margin: 0; height: 100vh; padding: 16px; background: var(--bg); color: var(--text); font: 13px -apple-system, sans-serif; -webkit-app-region: drag; }
+      label { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      input { width: 100%; height: 36px; margin: 10px 0 12px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--field); color: inherit; font: inherit; font-size: 14px; outline: none; }
+      input:focus { border-color: var(--muted); }
+      div { display: flex; justify-content: flex-end; gap: 8px; }
+      button { height: 28px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--muted); font: inherit; font-weight: 600; }
+      button[type='submit'] { background: var(--button); color: #fff; }
+      input, button { -webkit-app-region: no-drag; }
+    </style>
+  </head>
+  <body>
+    <form>
+      <label for="text"></label>
+      <input id="text" autocomplete="off" autofocus />
+      <div><button type="button">Cancel</button><button type="submit"></button></div>
+    </form>
+    <script>
+      const query = new URLSearchParams(location.search);
+      const input = document.querySelector('input');
+      document.documentElement.classList.toggle('dark', Boolean(query.get('dark')));
+      document.querySelector('label').textContent = query.get('edit') ? 'Edit task' : `Add to ${query.get('title')}`;
+      document.querySelector('[type=submit]').textContent = query.get('edit') ? 'Save' : 'Add';
+      input.value = query.get('text');
+      input.focus();
+      document.querySelector('form').onsubmit = (e) => {
+        e.preventDefault();
+        window.task.submit(input.value);
+      };
+      document.querySelector('[type=button]').onclick = () => window.task.cancel();
+      document.onkeydown = (e) => {
+        if (e.key === 'Escape') window.task.cancel();
+      };
+    </script>
+  </body>
+</html>

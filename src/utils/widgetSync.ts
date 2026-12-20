@@ -6,6 +6,50 @@ import { parseChecklist, taskNodesWithIds, stampTaskIds, newTaskId } from './che
 import { serverNow } from './clock';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabase';
 
+/** Widget features the Mac app supports. Android's plugin has these and more. */
+const MAC_WIDGET_METHODS = [
+  'updateWidgetData',
+  'syncAllChecklists',
+  'getPendingWidgetOps',
+  'consumePendingLaunch',
+  'setWidgetTheme',
+  'getWidgetAppearance',
+  'setWidgetAppearance',
+  'getOpenAtLogin',
+  'setOpenAtLogin',
+] as const;
+
+/** The platform's widget bridge: the Android plugin, the Mac app's equivalent, or null elsewhere. */
+export function getWidgetPlugin(): any {
+  if (typeof window === 'undefined') return null;
+  if (Capacitor.isNativePlatform()) return (window as any).Capacitor?.Plugins?.NotesWidget ?? null;
+  const mac = window.electronAPI?.widget;
+  if (!mac) return null;
+  return Object.fromEntries(MAC_WIDGET_METHODS.map((name) => [name, (payload?: unknown) => mac.call(name, payload)]));
+}
+
+/** True where texō has widgets (Android and the Mac app). */
+export const hasWidgets = (): boolean => getWidgetPlugin() !== null;
+
+/** Mac only: start texō in the background at login, so the widget stays in sync. Null if unsupported. */
+export async function getOpenAtLogin(): Promise<boolean | null> {
+  try {
+    const res = await getWidgetPlugin()?.getOpenAtLogin?.();
+    return res ? Boolean(res.enabled) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function setOpenAtLogin(enabled: boolean): Promise<boolean> {
+  try {
+    const res = await getWidgetPlugin()?.setOpenAtLogin?.({ enabled });
+    return Boolean(res?.enabled);
+  } catch (_) {
+    return false;
+  }
+}
+
 export type WidgetColor = 'indigo' | 'parchment';
 
 export interface WidgetAppearanceConfig {
@@ -19,9 +63,9 @@ export const WIDGET_COLORS: { id: WidgetColor; label: string; background: string
   { id: 'parchment', label: 'Parchment', background: '#FAF6EF', text: '#1C2B36' },
 ];
 
-/** Android keeps these settings, since the widgets need them while the app is closed. */
+/** The widget side keeps these settings, since the widgets need them while the app is closed. */
 export async function getWidgetAppearance(): Promise<WidgetAppearanceConfig> {
-  const plugin = (window as any).Capacitor?.Plugins?.NotesWidget;
+  const plugin = getWidgetPlugin();
   try {
     const res = await plugin?.getWidgetAppearance?.();
     if (res) {
@@ -37,7 +81,7 @@ export async function getWidgetAppearance(): Promise<WidgetAppearanceConfig> {
 }
 
 export async function setWidgetAppearance(config: WidgetAppearanceConfig): Promise<void> {
-  const plugin = (window as any).Capacitor?.Plugins?.NotesWidget;
+  const plugin = getWidgetPlugin();
   try {
     await plugin?.setWidgetAppearance?.({ color: config.color, opacity: config.opacity });
   } catch (err) {
@@ -52,9 +96,7 @@ export async function syncCloudCredentialsToAndroidWidget(params: {
   userId: string;
   encryptionKey: CryptoKey | null;
 }): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.setCloudConfig) return;
 
   try {
@@ -74,9 +116,7 @@ export async function syncCloudCredentialsToAndroidWidget(params: {
 }
 
 export async function clearCloudCredentialsFromAndroidWidget(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.clearCloudConfig) return;
   try {
     await widgetPlugin.clearCloudConfig();
@@ -87,9 +127,7 @@ export async function getRefreshedCloudSessionFromAndroid(): Promise<{
   accessToken: string;
   refreshToken: string;
 } | null> {
-  if (!Capacitor.isNativePlatform()) return null;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.getRefreshedCloudSession) return null;
   try {
     const res = await widgetPlugin.getRefreshedCloudSession();
@@ -145,9 +183,7 @@ export function extractChecklistFromHtml(html: string): WidgetTodoItem[] {
  * Updates theme preference in Android SharedPreferences & updates all home screen widgets + status/nav bars.
  */
 export async function syncThemeToAndroid(theme: 'light' | 'dark'): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.setWidgetTheme) return;
   try {
     await widgetPlugin.setWidgetTheme({ theme });
@@ -351,9 +387,8 @@ let isConsumingWidgetLaunch = false;
  * (reliable across both cold starts and warm background resumes).
  */
 export async function consumePendingWidgetLaunch(): Promise<PendingWidgetLaunch | null> {
-  if (!Capacitor.isNativePlatform() || isConsumingWidgetLaunch) return null;
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  if (isConsumingWidgetLaunch) return null;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.consumePendingLaunch) return null;
 
   isConsumingWidgetLaunch = true;
@@ -421,10 +456,7 @@ export function findBestWidgetNote(notes: Note[], activeNoteId: string | null): 
  * Syncs the selected note and its checklist items to the Android home screen widget.
  */
 export async function syncNoteToAndroidWidget(notes: Note[], activeNoteId: string | null): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.updateWidgetData) return;
 
   const targetNote = findBestWidgetNote(notes, activeNoteId);
@@ -469,10 +501,7 @@ export async function syncNoteToAndroidWidget(notes: Note[], activeNoteId: strin
  * Syncs all available checklists to Android so each home screen widget can choose and display its list.
  */
 export async function syncAllChecklistsToAndroidWidget(notes: Note[]): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin?.syncAllChecklists) return;
 
   const checklistNotes = notes.filter(
@@ -507,10 +536,7 @@ export async function syncPendingWidgetToggles(
   notes: Note[],
   updateNote: (id: string, updates: Partial<Note>) => void
 ): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-
-  const win = typeof window !== 'undefined' ? (window as any) : undefined;
-  const widgetPlugin = win?.Capacitor?.Plugins?.NotesWidget;
+  const widgetPlugin = getWidgetPlugin();
   if (!widgetPlugin) return;
 
   const modifiedHtmlMap = new Map<string, string>();

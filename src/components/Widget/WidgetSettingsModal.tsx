@@ -5,7 +5,9 @@ import { triggerHaptic } from '../../utils/haptics';
 import {
   WIDGET_COLORS,
   WidgetAppearanceConfig,
+  getOpenAtLogin,
   getWidgetAppearance,
+  setOpenAtLogin,
   setWidgetAppearance,
 } from '../../utils/widgetSync';
 
@@ -16,6 +18,7 @@ interface WidgetSettingsModalProps {
 
 export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen, onClose }) => {
   const [config, setConfig] = useState<WidgetAppearanceConfig | null>(null);
+  const [openAtLogin, setOpenAtLoginState] = useState<boolean | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -23,6 +26,9 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
     let cancelled = false;
     getWidgetAppearance().then((loaded) => {
       if (!cancelled) setConfig(loaded);
+    });
+    getOpenAtLogin().then((enabled) => {
+      if (!cancelled) setOpenAtLoginState(enabled);
     });
     return () => {
       cancelled = true;
@@ -113,6 +119,23 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
               className="mt-3 w-full accent-[#213A50] dark:accent-[#7EAAD0] cursor-pointer"
             />
           </div>
+
+          {openAtLogin !== null && (
+            <label className="flex items-start justify-between gap-4 text-sm cursor-pointer">
+              <span>
+                <span className="font-medium">Open texō at login</span>
+                <span className="block mt-0.5 text-xs text-[#5A6E82] dark:text-[#8AA0B4]">
+                  Runs in the background so the widget stays in sync.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={openAtLogin}
+                onChange={async (e) => setOpenAtLoginState(await setOpenAtLogin(e.target.checked))}
+                className="mt-0.5 w-4 h-4 shrink-0 accent-[#213A50] dark:accent-[#7EAAD0]"
+              />
+            </label>
+          )}
         </div>
       </div>
     </div>,

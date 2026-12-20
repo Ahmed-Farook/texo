@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Capacitor } from '@capacitor/core';
 import {
   AlertCircle,
   CheckCircle2,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
 import { triggerHaptic } from '../../utils/haptics';
+import { hasWidgets } from '../../utils/widgetSync';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
 
 interface SettingsModalProps {
@@ -163,8 +163,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="p-4 space-y-5 overflow-y-auto">
-          {/* Customization (Android only: home screen widgets) */}
-          {Capacitor.isNativePlatform() && (
+          {/* Customization (Android and Mac: widgets) */}
+          {hasWidgets() && (
             <section className="space-y-2">
               <SectionTitle>Customization</SectionTitle>
               <div className={cardClass}>
