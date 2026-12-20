@@ -29,7 +29,7 @@ export const AuthModal: React.FC = () => {
     unlockWithPassword,
     syncStatus,
   } = useAuth();
-  const { syncWithCloud, syncBeforeSignOut, removeAccountNotes } = useNotes();
+  const { syncWithCloud, syncBeforeSignOut, removeAccountNotes, unreadableCount, unreadableFolderCount, openWithEarlierPassword } = useNotes();
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
@@ -50,10 +50,34 @@ export const AuthModal: React.FC = () => {
     const ok = await unlockWithPassword(unlockPassword);
     setIsLoading(false);
     if (!ok) {
-      setErrorMsg('Invalid password. Unable to unlock encryption key.');
+      setErrorMsg("That password doesn't open your notes. If you changed it recently, try the earlier one.");
     } else {
       setUnlockPassword('');
       setSuccessMsg('Notes unlocked successfully!');
+    }
+  };
+
+  const unreadable = unreadableCount || unreadableFolderCount;
+  const unreadableLabel = `${unreadable} ${unreadableCount > 0 ? 'note' : 'folder name'}${unreadable === 1 ? '' : 's'}`;
+
+  const handleEarlierPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockPassword.trim()) return;
+    setIsLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const opened = await openWithEarlierPassword(unlockPassword);
+      if (opened === 0) {
+        setErrorMsg("That password doesn't open them.");
+      } else {
+        setUnlockPassword('');
+        setSuccessMsg('Opened. Everything that password unlocks is readable again.');
+      }
+    } catch (_) {
+      setErrorMsg("Couldn't reach the cloud. Your notes are unchanged, so you can try again.");
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -77,10 +101,11 @@ export const AuthModal: React.FC = () => {
 
     try {
       if (mode === 'signin') {
-        const { error } = await signIn(email.trim(), password);
+        const { error, locked } = await signIn(email.trim(), password);
+        setPassword('');
         if (error) {
           setErrorMsg(error.message);
-        } else {
+        } else if (!locked) {
           closeAuthModal();
         }
       } else {
@@ -236,13 +261,13 @@ export const AuthModal: React.FC = () => {
                         <span>Unlock Encrypted Notes</span>
                       </div>
                       <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
-                        Enter your account password on this device to decrypt your notes:
+                        Enter your password to open your notes. If that doesn't work, use the one you had before you last changed it.
                       </p>
                       <form onSubmit={handleUnlock} className="space-y-2 pt-1">
                         <input
                           type="password"
                           required
-                          placeholder="Your account password"
+                          placeholder="Password"
                           value={unlockPassword}
                           onChange={(e) => setUnlockPassword(e.target.value)}
                           className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
@@ -258,6 +283,37 @@ export const AuthModal: React.FC = () => {
                     </div>
                   )}
                 </div>
+                {isKeyUnlocked && unreadable > 0 && (
+                  <form
+                    onSubmit={handleEarlierPassword}
+                    className="p-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 rounded-xl space-y-2 text-left"
+                  >
+                    <p className="text-xs font-semibold text-amber-800 dark:text-amber-200">
+                      {unreadableLabel} can't be opened
+                    </p>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
+                      {unreadable === 1 ? 'It was' : 'They were'} saved with a different password. Enter an earlier
+                      password for this account to get {unreadable === 1 ? 'it' : 'them'} back.
+                    </p>
+                    <input
+                      type="password"
+                      required
+                      autoComplete="off"
+                      aria-label="Earlier password"
+                      placeholder="Earlier password"
+                      value={unlockPassword}
+                      onChange={(e) => setUnlockPassword(e.target.value)}
+                      className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full py-1.5 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50"
+                    >
+                      {isLoading ? 'Opening...' : 'Open notes'}
+                    </button>
+                  </form>
+                )}
                 <p className="text-[11px] text-neutral-400 pt-1 leading-relaxed">
                   Your notes and checklists are encrypted end-to-end. Nobody — not even the database admin — can read them.
                 </p>

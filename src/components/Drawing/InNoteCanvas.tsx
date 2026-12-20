@@ -117,25 +117,42 @@ function perpendicularDist(
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-function rdpSimplify(points: InNotePoint[], eps: number): InNotePoint[] {
-  if (points.length < 3) return points;
-  let maxDist = 0;
-  let idx = 0;
-  const first = points[0];
-  const last = points[points.length - 1];
-  for (let i = 1; i < points.length - 1; i++) {
-    const d = perpendicularDist(points[i], first, last);
-    if (d > maxDist) {
-      maxDist = d;
-      idx = i;
+/** Evenly spaced points along the stroke, so slow parts and the final hold don't count for more */
+function resampleStroke(points: InNotePoint[], count: number): { x: number; y: number }[] {
+  const lengths = [0];
+  for (let i = 1; i < points.length; i++) {
+    lengths.push(lengths[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  }
+  const total = lengths[lengths.length - 1];
+  const out: { x: number; y: number }[] = [];
+  let seg = 1;
+  for (let i = 0; i < count; i++) {
+    const target = (total * i) / (count - 1);
+    while (seg < points.length - 1 && lengths[seg] < target) seg++;
+    const t = (target - lengths[seg - 1]) / (lengths[seg] - lengths[seg - 1] || 1);
+    const a = points[seg - 1];
+    const b = points[seg];
+    out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  }
+  return out;
+}
+
+/** Twice the signed area of triangle abc */
+const cross = (a: { x: number; y: number }, b: { x: number; y: number }, c: { x: number; y: number }) =>
+  (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+
+/** Corners of the tightest outline around the points */
+function convexHull(points: { x: number; y: number }[]): { x: number; y: number }[] {
+  const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
+  const half = (list: { x: number; y: number }[]) => {
+    const chain: { x: number; y: number }[] = [];
+    for (const p of list) {
+      while (chain.length > 1 && cross(chain[chain.length - 2], chain[chain.length - 1], p) <= 0) chain.pop();
+      chain.push(p);
     }
-  }
-  if (maxDist > eps) {
-    const left = rdpSimplify(points.slice(0, idx + 1), eps);
-    const right = rdpSimplify(points.slice(idx), eps);
-    return left.slice(0, -1).concat(right);
-  }
-  return [first, last];
+    return chain.slice(0, -1);
+  };
+  return [...half(sorted), ...half(sorted.reverse())];
 }
 
 /**
@@ -210,21 +227,79 @@ function detectAndSnapShape(points: InNotePoint[]): InNotePoint[] | null {
 
   // Closed shape threshold
   const isClosed = endDist < Math.max(40, diag * 0.3);
-  if (!isClosed || pathLen < diag * 2.1) return null;
+  if (!isClosed || pathLen < diag * 1.8) return null;
 
-  // 2. Circle / Ellipse
+  // 2. Triangle: the biggest triangle that fits inside fills nearly all of the shape
+  //    (a rectangle is 2x that triangle, an ellipse 2.4x)
+  const outline = resampleStroke(points, 72);
+  const hull = convexHull(outline);
+  let hullArea = 0;
+  for (let i = 1; i < hull.length - 1; i++) hullArea += Math.abs(cross(hull[0], hull[i], hull[i + 1])) / 2;
+  let triArea = 0;
+  let tri: { x: number; y: number }[] = [];
+  for (let i = 0; i < hull.length; i++) {
+    for (let j = i + 1; j < hull.length; j++) {
+      for (let k = j + 1; k < hull.length; k++) {
+        const area = Math.abs(cross(hull[i], hull[j], hull[k])) / 2;
+        if (area > triArea) {
+          triArea = area;
+          tri = [{ ...hull[i] }, { ...hull[j] }, { ...hull[k] }];
+        }
+      }
+    }
+  }
+  if (triArea > diag * diag * 0.04 && hullArea / triArea < 1.42) {
+    const offOutline = outline.reduce(
+      (sum, p) => sum + Math.min(...tri.map((a, i) => perpendicularDist(p, a, tri[(i + 1) % 3]))),
+      0
+    );
+    if (offOutline / outline.length < diag * 0.05) {
+      // Level a side that is almost horizontal
+      for (let i = 0; i < 3; i++) {
+        const a = tri[i];
+        const b = tri[(i + 1) % 3];
+        if (Math.abs(a.y - b.y) < Math.abs(a.x - b.x) * 0.1) {
+          a.y = b.y = (a.y + b.y) / 2;
+          break;
+        }
+      }
+      const out: InNotePoint[] = [];
+      for (let c = 0; c < 3; c++) {
+        const a = tri[c];
+        const b = tri[(c + 1) % 3];
+        for (let s = 0; s < 6; s++) {
+          out.push({ x: a.x + ((b.x - a.x) * s) / 6, y: a.y + ((b.y - a.y) * s) / 6, pressure: avgPressure });
+        }
+      }
+      out.push({ ...tri[0], pressure: avgPressure });
+      return out;
+    }
+  }
+  if (pathLen < diag * 2.1) return null;
+
+  // 3. Circle / Ellipse
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
   const rx = w / 2;
   const ry = h / 2;
-  if (rx > 10 && ry > 10) {
-    let errSum = 0;
-    for (const p of points) {
-      const nx = (p.x - cx) / rx;
-      const ny = (p.y - cy) / ry;
-      errSum += Math.abs(Math.hypot(nx, ny) - 1);
-    }
-    if (errSum / points.length < 0.145) {
+  // A rectangle fills most of its box and runs closer to the box's edges than to an ellipse
+  let edgeDistSum = 0;
+  let ellipseDistSum = 0;
+  let errSum = 0;
+  for (const p of outline) {
+    edgeDistSum += Math.min(
+      Math.abs(p.x - minX),
+      Math.abs(p.x - maxX),
+      Math.abs(p.y - minY),
+      Math.abs(p.y - maxY)
+    );
+    const n = Math.hypot((p.x - cx) / (rx || 1), (p.y - cy) / (ry || 1));
+    errSum += Math.abs(n - 1);
+    ellipseDistSum += (Math.abs(n - 1) * Math.hypot(p.x - cx, p.y - cy)) / (n || 1);
+  }
+  const looksRectangular = hullArea > w * h * 0.7 && edgeDistSum < ellipseDistSum;
+  if (rx > 10 && ry > 10 && !looksRectangular) {
+    if (errSum / outline.length < 0.145) {
       const isCircle = Math.abs(rx - ry) / Math.max(rx, ry) < 0.16;
       const frx = isCircle ? (rx + ry) / 2 : rx;
       const fry = isCircle ? (rx + ry) / 2 : ry;
@@ -241,19 +316,9 @@ function detectAndSnapShape(points: InNotePoint[]): InNotePoint[] | null {
     }
   }
 
-  // 3. Axis-aligned Rectangle
-  if (w > 20 && h > 20) {
-    let edgeDistSum = 0;
-    for (const p of points) {
-      const dEdge = Math.min(
-        Math.abs(p.x - minX),
-        Math.abs(p.x - maxX),
-        Math.abs(p.y - minY),
-        Math.abs(p.y - maxY)
-      );
-      edgeDistSum += dEdge;
-    }
-    if (edgeDistSum / points.length / Math.max(w, h) < 0.1) {
+  // 4. Axis-aligned Rectangle
+  if (w > 20 && h > 20 && looksRectangular) {
+    if (edgeDistSum / outline.length / Math.max(w, h) < 0.1) {
       const corners = [
         { x: minX, y: minY },
         { x: maxX, y: minY },
@@ -273,28 +338,6 @@ function detectAndSnapShape(points: InNotePoint[]): InNotePoint[] | null {
         }
       }
       out.push({ x: minX, y: minY, pressure: avgPressure });
-      return out;
-    }
-  }
-
-  // 4. Triangle (via RDP simplification)
-  const simp = rdpSimplify(points, diag * 0.11);
-  if (simp.length === 4 || simp.length === 5) {
-    const verts = simp.slice(0, simp.length - 1);
-    if (verts.length === 3) {
-      const out: InNotePoint[] = [];
-      const loop = [...verts, verts[0]];
-      for (let c = 0; c < 3; c++) {
-        for (let s = 0; s < 6; s++) {
-          const t = s / 6;
-          out.push({
-            x: loop[c].x + (loop[c + 1].x - loop[c].x) * t,
-            y: loop[c].y + (loop[c + 1].y - loop[c].y) * t,
-            pressure: avgPressure,
-          });
-        }
-      }
-      out.push({ x: loop[0].x, y: loop[0].y, pressure: avgPressure });
       return out;
     }
   }

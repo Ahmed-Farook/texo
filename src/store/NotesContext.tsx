@@ -45,7 +45,10 @@ import {
   resolveNotePair,
   purgeNoteInCloud,
   setCloudWriteListener,
+  reencryptUnreadable,
+  LOCKED_FOLDER,
 } from '../utils/supabaseSync';
+import { deriveKeyFromPassword, openNotesKey } from '../utils/crypto';
 import { calibrateServerClock, serverNow } from '../utils/clock';
 import {
   setSyncUser,
@@ -55,6 +58,7 @@ import {
   recordPurgedNote,
   forgetSyncBase,
   getPurgedAt,
+  hasLocalChanges,
 } from '../utils/syncState';
 import {
   addGuestNotes,
@@ -198,6 +202,12 @@ interface NotesContextType {
   /** Notes written while signed out, waiting for the user to choose if this account gets them. */
   guestNotesCount: number;
   answerGuestNotes: (add: boolean) => Promise<void>;
+
+  /** Notes in the cloud that the current key can't open (saved with an earlier password). */
+  unreadableCount: number;
+  unreadableFolderCount: number;
+  /** Opens them with an earlier password. Returns how many were recovered. */
+  openWithEarlierPassword: (password: string) => Promise<number>;
 }
 
 export async function hashNotePassword(password: string, salt: string = ''): Promise<string> {
@@ -316,6 +326,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const isSyncingRef = useRef(false);
   const syncingAccountRef = useRef<string | null>(null);
   const lastSyncOkRef = useRef(false);
+  const unreadableRef = useRef<Map<string, number>>(new Map());
+  const [unreadableCount, setUnreadableCount] = useState(0);
   const lastSyncTimeRef = useRef<number>(0);
   const lastFullSyncAtRef = useRef<number>(0);
 
@@ -407,11 +419,17 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
 
       const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(persistedLocalNotes, fetched);
+      if (fetched.full) {
+        // The ones being saved again from this device's copy are fixed by that
+        const repaired = new Set(mergedToUpload.map((n) => n.id));
+        unreadableRef.current = new Map([...fetched.unreadable].filter(([id]) => !repaired.has(id)));
+        setUnreadableCount(unreadableRef.current.size);
+      }
       // Never upload the untouched shared-id seed note
       const notesToUpload = mergedToUpload.filter((n) => n.id !== WELCOME_NOTE_ID);
       // A brand-new account starts with the welcome note and starter folders
       const isNewAccount =
-        fetched.full && fetched.notes.length === 0 && remoteFolders.length === 0 &&
+        fetched.full && fetched.notes.length === 0 && fetched.unreadable.size === 0 && remoteFolders.length === 0 &&
         mergedNotes.length === 0 && foldersRef.current.length === 0;
       if (isNewAccount) mergedNotes.push(...INITIAL_NOTES);
       const { merged: mergedFolders, toUpload: foldersToUpload } = mergeFolders(
@@ -429,6 +447,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setFolders(mergedFolders);
       lastSyncTimeRef.current = Date.now();
       if (fetched.full) lastFullSyncAtRef.current = Date.now();
+      else if (fetched.unreadable.size > 0) lastFullSyncAtRef.current = 0; // Recount with the next sync
       if (fetched.maxServerTs > 0) setSyncWatermark(Math.max(watermark, fetched.maxServerTs));
       flushSyncBase();
 
@@ -445,7 +464,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
       clearTimeout(safetyTimer);
       lastSyncOkRef.current = uploadsOk;
-      setSyncStatus(uploadsOk ? 'synced' : 'error');
+      setSyncStatus(uploadsOk && unreadableRef.current.size === 0 ? 'synced' : 'error');
     } catch (err) {
       clearTimeout(safetyTimer);
       console.warn('Sync error:', err);
@@ -844,6 +863,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setFolders(space.folders);
     setNotesOwner(owner);
     setGuestNotesCount(guestNotesToAskAbout(owner));
+    unreadableRef.current = new Map();
+    setUnreadableCount(0);
     setActiveNoteIdState(null);
     setMobileViewState('list');
     setSelectedFolderIdState('default');
@@ -889,7 +910,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     })();
     const giveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 20000));
     const synced = Boolean(encryptionKeyRef.current) && (await Promise.race([work, giveUp]));
-    return { unsynced: countUnsyncedNotes(user.id, notesRef.current), synced };
+    const unsynced = countUnsyncedNotes(user.id, notesRef.current);
+    // Readable here but not in the cloud: this is the only copy that can be opened
+    const onlyHere = notesRef.current.filter((n) => unreadableRef.current.has(n.id) && !hasLocalChanges(n)).length;
+    return { unsynced: unsynced + onlyHere, synced };
   }, [user, setActiveNoteId, applyPendingWidgetOps, syncWithCloud]);
 
   const removeAccountNotes = useCallback(() => {
@@ -901,6 +925,20 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const live = { notes: notesRef.current, folders: foldersRef.current };
     showSpace(GUEST, keepNotesWithoutAccount(notesOwner, live));
   }, [notesOwner, showSpace]);
+
+  const openWithEarlierPassword = useCallback(async (password: string) => {
+    const key = encryptionKeyRef.current;
+    if (!user?.email || !key) return 0;
+    const passwordKey = await deriveKeyFromPassword(password, user.email);
+    const record = user.user_metadata?.texo_key;
+    const savedKey = record ? await openNotesKey(record, passwordKey) : null;
+    const opened = await reencryptUnreadable(user.id, key, savedKey ? [passwordKey, savedKey] : [passwordKey]);
+    if (opened > 0 && syncedAccountRef.current === user.id) {
+      lastFullSyncAtRef.current = 0;
+      await syncWithCloud(true, true);
+    }
+    return opened;
+  }, [user, syncWithCloud]);
 
   const answerGuestNotes = useCallback(async (add: boolean) => {
     if (!add) {
@@ -2077,6 +2115,9 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         detachAccountNotes,
         guestNotesCount: user ? guestNotesCount : 0,
         answerGuestNotes,
+        unreadableCount: user ? unreadableCount : 0,
+        unreadableFolderCount: user ? folders.filter((f) => f.name === LOCKED_FOLDER).length : 0,
+        openWithEarlierPassword,
       }}
     >
       {children}

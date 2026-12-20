@@ -60,6 +60,37 @@ export async function importKeyFromString(base64Key: string): Promise<CryptoKey>
 }
 
 /**
+ * The key that encrypts the notes never changes. When the password is changed, that key is saved
+ * with the account, locked with a key made from the new password. So old notes, other signed-in
+ * devices and widgets keep working. Accounts that never changed their password have no record: their
+ * notes key is the one made from the password.
+ */
+export interface NotesKeyRecord {
+  locked: string;
+  /** Fingerprint of the notes key, to notice a device that holds a different one */
+  id: string;
+}
+
+export async function getKeyId(key: CryptoKey): Promise<string> {
+  const raw = await window.crypto.subtle.exportKey('raw', key);
+  const hash = await window.crypto.subtle.digest('SHA-256', raw);
+  return bytesToBase64(new Uint8Array(hash)).slice(0, 16);
+}
+
+export async function lockNotesKey(notesKey: CryptoKey, passwordKey: CryptoKey): Promise<NotesKeyRecord> {
+  return { locked: await encryptText(await exportKeyToString(notesKey), passwordKey), id: await getKeyId(notesKey) };
+}
+
+/** Null if the password isn't the one this record was locked with. */
+export async function openNotesKey(record: NotesKeyRecord, passwordKey: CryptoKey): Promise<CryptoKey | null> {
+  try {
+    return await importKeyFromString(await decryptText(record.locked, passwordKey));
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Encrypt a plaintext string using AES-256-GCM.
  * Output format: "enc:v1:<base64-iv>:<base64-ciphertext>"
  */
@@ -87,35 +118,37 @@ export async function encryptText(plainText: string, key: CryptoKey | null): Pro
 /**
  * Decrypt an AES-256-GCM ciphertext string.
  * If text is not encrypted (e.g. legacy notes), it returns the string as-is.
+ * Throws if the key doesn't open it, so unreadable text can never be mistaken for a note's content.
  */
 export async function decryptText(cipherText: string, key: CryptoKey | null): Promise<string> {
-  if (!key || !cipherText || !cipherText.startsWith(ENCRYPTION_PREFIX)) {
+  if (!cipherText || !cipherText.startsWith(ENCRYPTION_PREFIX)) {
     return cipherText;
   }
+  if (!key) throw new Error('Encrypted text needs a key');
 
-  try {
-    const parts = cipherText.slice(ENCRYPTION_PREFIX.length).split(':');
-    if (parts.length !== 2) return cipherText;
+  const parts = cipherText.slice(ENCRYPTION_PREFIX.length).split(':');
+  if (parts.length !== 2) return cipherText;
 
-    const iv = base64ToBytes(parts[0]);
-    const cipherBytes = base64ToBytes(parts[1]);
+  const iv = base64ToBytes(parts[0]);
+  const cipherBytes = base64ToBytes(parts[1]);
 
-    const decryptedBuffer = await window.crypto.subtle.decrypt(
-      {
-        name: 'AES-GCM',
-        iv: iv as BufferSource,
-      },
-      key,
-      cipherBytes as BufferSource
-    );
+  const decryptedBuffer = await window.crypto.subtle.decrypt(
+    {
+      name: 'AES-GCM',
+      iv: iv as BufferSource,
+    },
+    key,
+    cipherBytes as BufferSource
+  );
 
-    const dec = new TextDecoder();
-    return dec.decode(decryptedBuffer);
-  } catch (err) {
-    console.warn('Failed to decrypt text (invalid key or corrupted data):', err);
-    return '[🔒 Encrypted note - Please sign in to decrypt]';
-  }
+  const dec = new TextDecoder();
+  return dec.decode(decryptedBuffer);
 }
+
+/** Older versions saved this text in place of notes they couldn't open. The cloud copy is intact. */
+const UNREADABLE_TEXT = '[🔒 Encrypted note - Please sign in to decrypt]';
+export const isUnreadableText = (text: string | undefined): boolean =>
+  (text || '').replace(/<[^>]*>/g, '').trim() === UNREADABLE_TEXT;
 
 // Byte conversion helpers
 function bytesToBase64(bytes: Uint8Array): string {

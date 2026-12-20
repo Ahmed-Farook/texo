@@ -1,6 +1,6 @@
 import { Note, Folder } from '../types/note';
 import { supabase } from '../lib/supabase';
-import { encryptText, decryptText } from './crypto';
+import { encryptText, decryptText, isUnreadableText } from './crypto';
 import { isChecklistNote, hasRichNoteContent } from './storage';
 import { serverNow } from './clock';
 import { parseChecklist, serializeChecklist, mergeChecklists } from './checklistHtml';
@@ -263,6 +263,8 @@ export interface FetchNotesResult {
   full: boolean;
   /** highest server_updated_at seen (0 when unavailable) */
   maxServerTs: number;
+  /** notes this device's key can't open (id -> updated_at), e.g. saved with an earlier password */
+  unreadable: Map<string, number>;
 }
 
 /**
@@ -298,6 +300,7 @@ export async function fetchUserNotes(
 
   const existingMap = new Map(existingNotes.map((n) => [n.id, n]));
   const serverTimes = new Map<string, number>();
+  const unreadable = new Map<string, number>();
   let maxServerTs = 0;
 
   const parsed = await Promise.all(
@@ -313,17 +316,21 @@ export async function fetchUserNotes(
         const base = getSyncBase(d.id);
         if (
           local &&
+          !isUnreadableText(local.content) &&
           base &&
           st &&
           base.s === st &&
           base.u === local.updatedAt &&
           local.updatedAt === Number(d.updated_at)
         ) {
+          // Still make sure the cloud copy opens: it may have been saved with an earlier password
+          if (full) await decryptText(d.title || d.plain_text_preview || d.content, key);
           return local;
         }
         return await dbToNote(d, key);
       } catch (err) {
-        console.warn('Failed to parse note:', d.id, err);
+        console.warn('Failed to open note:', d.id, err);
+        unreadable.set(d.id, Number(d.updated_at) || 0);
         return null;
       }
     })
@@ -334,8 +341,12 @@ export async function fetchUserNotes(
     serverTimes,
     full,
     maxServerTs,
+    unreadable,
   };
 }
+
+/** Shown for a folder whose name can't be opened with this device's key */
+export const LOCKED_FOLDER = 'Locked folder';
 
 export async function fetchUserFolders(key: CryptoKey | null, existingFolders?: Folder[]): Promise<Folder[]> {
   try {
@@ -367,13 +378,19 @@ export async function fetchUserFolders(key: CryptoKey | null, existingFolders?: 
         if (local && (d.is_system || local.name === d.name)) {
           return Promise.resolve(local);
         }
-        return dbToFolder(d, key);
+        return dbToFolder(d, key).catch(() =>
+          // Can't be opened with this key. If this device knows the name, leave the folder out so the
+          // merge uploads ours again
+          local && !isUnreadableText(local.name) && local.name !== LOCKED_FOLDER
+            ? null
+            : { id: d.id, name: LOCKED_FOLDER, icon: d.icon || undefined }
+        );
       })
     );
 
     // Filter out any folders with empty names
     return decryptedFolders.filter(
-      (f) => Boolean(f && f.name && f.name.trim() && f.id !== 'default' && f.id !== 'checklists' && f.id !== 'trash')
+      (f): f is Folder => Boolean(f && f.name && f.name.trim() && f.id !== 'default' && f.id !== 'checklists' && f.id !== 'trash')
     );
   } catch (err) {
     console.warn('fetchUserFolders error:', err);
@@ -412,6 +429,7 @@ export async function batchUpsertNotesToCloud(
   key: CryptoKey | null
 ): Promise<boolean> {
   if (!notes || notes.length === 0) return true;
+  if (!key) return false; // Never upload unencrypted
   let allOk = true;
   try {
     notes.forEach((n) => noteOwnWrite(n.id, n.updatedAt));
@@ -454,6 +472,7 @@ export async function batchUpsertFoldersToCloud(
     (f) => Boolean(f && f.id && f.name && f.name.trim() && !f.isSystem && f.id !== 'default' && f.id !== 'checklists' && f.id !== 'trash')
   );
   if (validFolders.length === 0) return true;
+  if (!key) return false;
 
   try {
     const payloads = await Promise.all(validFolders.map((f) => folderToDb(f, userId, key)));
@@ -483,6 +502,7 @@ export async function batchUpsertFoldersToCloud(
 }
 
 export async function upsertNoteToCloud(note: Note, userId: string, key: CryptoKey | null): Promise<boolean> {
+  if (!key) return false; // Never upload unencrypted; the next sync sends it
   try {
     noteOwnWrite(note.id, note.updatedAt);
     const payload = await noteToDb(note, userId, key);
@@ -542,6 +562,7 @@ export async function deleteNoteFromCloud(noteId: string): Promise<void> {
 }
 
 export async function upsertFolderToCloud(folder: Folder, userId: string, key: CryptoKey | null): Promise<void> {
+  if (!key) return;
   const payload = await folderToDb(folder, userId, key);
   const { error } = await supabase.from('folders').upsert(payload);
   if (error) {
@@ -679,13 +700,15 @@ export function resolveNotePair(local: Note, remote: Note, serverTs?: number): N
  *   been edited since was deleted elsewhere, so it is dropped (not re-uploaded).
  */
 export function mergeNotes(
-  local: Note[],
+  localNotes: Note[],
   fetched: FetchNotesResult
 ): { merged: Note[]; toUpload: Note[] } {
   const result = new Map<string, Note>();
   const toUpload: Note[] = [];
   const remoteIds = new Set<string>();
 
+  // Not real notes: an older version replaced them with this text when it couldn't open them
+  const local = localNotes.filter((n) => !isUnreadableText(n.content));
   for (const l of local) result.set(l.id, l);
 
   for (const r of fetched.notes) {
@@ -730,6 +753,14 @@ export function mergeNotes(
 
   for (const l of local) {
     if (remoteIds.has(l.id) || !result.has(l.id)) continue;
+    const unreadableAt = fetched.unreadable.get(l.id);
+    if (unreadableAt !== undefined) {
+      // In the cloud, but this key can't open it. Ours is the same version or a newer edit: save it
+      // again so it opens. Otherwise the cloud has something newer, so leave it alone.
+      const isSameVersion = getSyncBase(l.id)?.u === unreadableAt && !hasLocalChanges(l);
+      if (isSameVersion || (hasLocalChanges(l) && l.updatedAt > unreadableAt)) toUpload.push(l);
+      continue;
+    }
     if (fetched.full && getSyncBase(l.id) && !hasLocalChanges(l)) {
       // Was in the cloud, unchanged here, now gone from the cloud → deleted on another device
       result.delete(l.id);
@@ -740,6 +771,58 @@ export function mergeNotes(
   }
 
   return { merged: Array.from(result.values()), toUpload };
+}
+
+/**
+ * Re-encrypts cloud notes and folders that `key` can't open but one of `earlierKeys` can.
+ * Their content and times stay the same. Returns how many were opened.
+ */
+export async function reencryptUnreadable(userId: string, key: CryptoKey, earlierKeys: CryptoKey[]): Promise<number> {
+  const open = async (texts: string[]): Promise<string[] | null> => {
+    for (const k of earlierKeys) {
+      try {
+        return await Promise.all(texts.map((t) => decryptText(t, k)));
+      } catch (_) {}
+    }
+    return null;
+  };
+  const isReadable = (texts: string[]) =>
+    Promise.all(texts.map((t) => decryptText(t, key))).then(() => true, () => false);
+
+  const { data: rows, error } = await supabase.from('notes').select('*');
+  if (error) throw new Error(error.message);
+  let opened = 0;
+  for (const row of (rows as DbNote[]) || []) {
+    const texts = [row.title, row.content, row.plain_text_preview];
+    if (await isReadable(texts)) continue;
+    const plain = await open(texts);
+    if (!plain) continue;
+    const [title, content, plain_text_preview] = await Promise.all(plain.map((t) => encryptText(t, key)));
+    const { error: updateError } = await supabase
+      .from('notes')
+      .update({ title, content, plain_text_preview })
+      .eq('user_id', userId)
+      .eq('id', row.id)
+      .eq('updated_at', row.updated_at); // Skip it if another device just saved a newer version
+    if (updateError) throw new Error(updateError.message);
+    opened++;
+  }
+
+  const { data: folders, error: foldersError } = await supabase.from('folders').select('*');
+  if (foldersError) throw new Error(foldersError.message);
+  for (const folder of (folders as DbFolder[]) || []) {
+    if (folder.is_system || (await isReadable([folder.name]))) continue;
+    const plain = await open([folder.name]);
+    if (!plain) continue;
+    const { error: updateError } = await supabase
+      .from('folders')
+      .update({ name: await encryptText(plain[0], key) })
+      .eq('user_id', userId)
+      .eq('id', folder.id);
+    if (updateError) throw new Error(updateError.message);
+    opened++;
+  }
+  return opened;
 }
 
 /**

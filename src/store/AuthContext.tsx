@@ -4,6 +4,7 @@ import React, {
   useState,
   useEffect,
   useCallback,
+  useRef,
   ReactNode,
 } from 'react';
 import { User, Session, AuthError } from '@supabase/supabase-js';
@@ -12,12 +13,24 @@ import {
   deriveKeyFromPassword,
   exportKeyToString,
   importKeyFromString,
+  decryptText,
+  getKeyId,
+  isEncrypted,
+  lockNotesKey,
+  openNotesKey,
+  NotesKeyRecord,
 } from '../utils/crypto';
 import {
   syncCloudCredentialsToAndroidWidget,
   clearCloudCredentialsFromAndroidWidget,
   getRefreshedCloudSessionFromAndroid,
 } from '../utils/widgetSync';
+
+/** The notes key saved with the account, once its password has been changed (see crypto.ts) */
+const getKeyRecord = (user: User): NotesKeyRecord | null => {
+  const record = user.user_metadata?.texo_key;
+  return record?.locked && record?.id ? record : null;
+};
 
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'error';
 
@@ -33,7 +46,7 @@ interface AuthContextType {
   encryptionKey: CryptoKey | null;
   isKeyUnlocked: boolean;
   unlockWithPassword: (password: string) => Promise<boolean>;
-  signIn: (email: string, password: string) => Promise<{ error: AuthError | null }>;
+  signIn: (email: string, password: string) => Promise<{ error: AuthError | null; locked?: boolean }>;
   signUp: (email: string, password: string) => Promise<{ error: AuthError | null; needsEmailConfirmation?: boolean }>;
   signOut: () => Promise<void>;
   changePassword: (newPassword: string) => Promise<{ error: Error | null }>;
@@ -51,12 +64,36 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [encryptionKey, setEncryptionKey] = useState<CryptoKey | null>(null);
   const [isKeyUnlocked, setIsKeyUnlocked] = useState<boolean>(false);
 
-  // Helper to load stored encryption key from local device storage
-  const loadStoredKey = useCallback(async (userId: string) => {
+  // While signing in, signIn sets the key itself: the one stored here may be out of date
+  const isSigningInRef = useRef(false);
+  // Made from the current password, when only an earlier password opens the saved notes key
+  const pendingPasswordKeyRef = useRef<CryptoKey | null>(null);
+
+  const storeKey = useCallback(async (userId: string, key: CryptoKey) => {
+    setEncryptionKey(key);
+    setIsKeyUnlocked(true);
     try {
-      const savedKeyStr = localStorage.getItem(`apple_notes_e2ee_${userId}`);
+      localStorage.setItem(`apple_notes_e2ee_${userId}`, await exportKeyToString(key));
+    } catch (err) {
+      console.warn('Could not remember the notes key on this device:', err);
+    }
+  }, []);
+
+  // Helper to load stored encryption key from local device storage
+  const loadStoredKey = useCallback(async (user: User) => {
+    try {
+      const savedKeyStr = localStorage.getItem(`apple_notes_e2ee_${user.id}`);
       if (savedKeyStr) {
         const key = await importKeyFromString(savedKeyStr);
+        const record = getKeyRecord(user);
+        if (record && record.id !== (await getKeyId(key))) {
+          // The account's notes use another key now: stop syncing with this one and ask for the password
+          setEncryptionKey(null);
+          setIsKeyUnlocked(false);
+          setSyncStatus('error');
+          await clearCloudCredentialsFromAndroidWidget();
+          return null;
+        }
         setEncryptionKey(key);
         setIsKeyUnlocked(true);
         return key;
@@ -93,7 +130,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           if (!isMounted) return;
           if (!error && session?.user) {
             setSession(session);
-            await loadStoredKey(session.user.id);
+            await loadStoredKey(session.user);
             setUser(session.user);
           }
           setIsLoading(false);
@@ -109,10 +146,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (!isMounted) return;
+      if (!isMounted || (session && isSigningInRef.current)) return;
       setSession(session);
       if (session?.user) {
-        await loadStoredKey(session.user.id);
+        await loadStoredKey(session.user);
         setUser(session.user);
       } else {
         setUser(null);
@@ -130,7 +167,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   // Keep native Android widget cloud sync credentials synchronized whenever session or E2EE key updates
   useEffect(() => {
-    if (user && session?.access_token && session?.refresh_token) {
+    if (user && encryptionKey && session?.access_token && session?.refresh_token) {
       syncCloudCredentialsToAndroidWidget({
         accessToken: session.access_token,
         refreshToken: session.refresh_token,
@@ -143,32 +180,45 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const signIn = useCallback(async (email: string, password: string) => {
     setSyncStatus('syncing');
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-    if (error) {
-      setSyncStatus('error');
-      return { error };
-    }
-
-    // Derive Zero-Knowledge AES-GCM Key locally on this device
+    isSigningInRef.current = true;
     try {
-      const key = await deriveKeyFromPassword(password, email);
-      setEncryptionKey(key);
-      setIsKeyUnlocked(true);
-      const exported = await exportKeyToString(key);
-      localStorage.setItem(`apple_notes_e2ee_${data.user.id}`, exported);
-    } catch (keyErr) {
-      console.error('Failed to derive encryption key on sign-in:', keyErr);
-    }
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+      if (error) {
+        setSyncStatus('error');
+        return { error };
+      }
 
-    setSession(data.session);
-    setUser(data.user);
-    setSyncStatus('synced');
-    setIsAuthModalOpen(false);
-    return { error: null };
-  }, []);
+      // The notes key is made from the password, or saved with the account if that was changed
+      let notesKey: CryptoKey | null = null;
+      pendingPasswordKeyRef.current = null;
+      try {
+        const passwordKey = await deriveKeyFromPassword(password, email);
+        const record = getKeyRecord(data.user);
+        notesKey = record ? await openNotesKey(record, passwordKey) : passwordKey;
+        if (!notesKey) pendingPasswordKeyRef.current = passwordKey;
+      } catch (keyErr) {
+        console.error('Failed to derive encryption key on sign-in:', keyErr);
+      }
+
+      if (notesKey) {
+        await storeKey(data.user.id, notesKey);
+      } else {
+        localStorage.removeItem(`apple_notes_e2ee_${data.user.id}`);
+        setEncryptionKey(null);
+        setIsKeyUnlocked(false);
+      }
+      setSession(data.session);
+      setUser(data.user);
+      setSyncStatus(notesKey ? 'synced' : 'error');
+      setIsAuthModalOpen(!notesKey); // Stay open to ask for the earlier password
+      return { error: null, locked: !notesKey };
+    } finally {
+      isSigningInRef.current = false;
+    }
+  }, [storeKey]);
 
   const signUp = useCallback(async (email: string, password: string) => {
     setSyncStatus('syncing');
@@ -220,17 +270,40 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const unlockWithPassword = useCallback(async (password: string) => {
     if (!user || !user.email) return false;
     try {
-      const key = await deriveKeyFromPassword(password, user.email);
-      setEncryptionKey(key);
-      setIsKeyUnlocked(true);
-      const exported = await exportKeyToString(key);
-      localStorage.setItem(`apple_notes_e2ee_${user.id}`, exported);
+      const passwordKey = await deriveKeyFromPassword(password, user.email);
+      const { data } = await supabase.auth.getUser();
+      const record = getKeyRecord(data.user ?? user);
+      if (record) {
+        const notesKey = await openNotesKey(record, passwordKey);
+        if (!notesKey) return false;
+        if (pendingPasswordKeyRef.current) {
+          // Opened with an earlier password: from now on the current one opens it too
+          await supabase.auth.updateUser({
+            data: { texo_key: await lockNotesKey(notesKey, pendingPasswordKeyRef.current) },
+          });
+          pendingPasswordKeyRef.current = null;
+        }
+        await storeKey(user.id, notesKey);
+        return true;
+      }
+
+      // Nothing saved to check against: the password must open one of the notes
+      const { data: rows, error } = await supabase
+        .from('notes')
+        .select('content')
+        .order('updated_at', { ascending: false })
+        .limit(50);
+      if (error) return false;
+      const locked = (rows || []).map((r) => r.content as string).filter(isEncrypted);
+      const opens = await Promise.all(locked.map((c) => decryptText(c, passwordKey).then(() => true, () => false)));
+      if (locked.length > 0 && !opens.includes(true)) return false;
+      await storeKey(user.id, passwordKey);
       return true;
     } catch (err) {
       console.error('Failed to unlock notes with password:', err);
       return false;
     }
-  }, [user]);
+  }, [user, storeKey]);
 
   const signOut = useCallback(async () => {
     setSyncStatus('syncing');
@@ -251,32 +324,27 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (!user || !user.email) {
       return { error: new Error('User not logged in') };
     }
+    if (!encryptionKey) {
+      return { error: new Error('Unlock your notes first: tap the cloud icon and enter your password.') };
+    }
     setSyncStatus('syncing');
-    const { data, error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-    if (error) {
-      setSyncStatus('error');
-      return { error };
-    }
-
     try {
-      // Re-derive Zero-Knowledge AES-GCM Key locally on this device with the new password
-      const newKey = await deriveKeyFromPassword(newPassword, user.email);
-      setEncryptionKey(newKey);
-      setIsKeyUnlocked(true);
-      const exported = await exportKeyToString(newKey);
-      localStorage.setItem(`apple_notes_e2ee_${user.id}`, exported);
-    } catch (keyErr) {
-      console.error('Failed to derive encryption key on password change:', keyErr);
-    }
-
-    if (data.user) {
+      // The notes keep their key. It is saved locked with the new password in the same request that
+      // changes the password, so there is never a moment where neither password opens the notes.
+      const texo_key = await lockNotesKey(encryptionKey, await deriveKeyFromPassword(newPassword, user.email));
+      const { data, error } = await supabase.auth.updateUser({ password: newPassword, data: { texo_key } });
+      if (error) {
+        setSyncStatus('error');
+        return { error };
+      }
       setUser(data.user);
+      setSyncStatus('synced');
+      return { error: null };
+    } catch (err: any) {
+      setSyncStatus('error');
+      return { error: err };
     }
-    setSyncStatus('synced');
-    return { error: null };
-  }, [user]);
+  }, [user, encryptionKey]);
 
   const deleteAccount = useCallback(async () => {
     if (!user) {

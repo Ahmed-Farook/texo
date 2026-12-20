@@ -18,6 +18,7 @@ import {
   Download,
   ListTodo,
 } from 'lucide-react';
+import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
 import { NoteCard } from './NoteCard';
 import { triggerHaptic } from '../../utils/haptics';
@@ -71,7 +72,9 @@ export const NotesList: React.FC<NotesListProps> = ({
     moveSelectedNotesToFolder,
     restoreSelectedNotes,
     exportSelectedNotes,
+    unreadableCount,
   } = useNotes();
+  const { openAuthModal } = useAuth();
 
   const [showMovePicker, setShowMovePicker] = useState(false);
   const [showBulkExportMenu, setShowBulkExportMenu] = useState(false);
@@ -859,6 +862,18 @@ export const NotesList: React.FC<NotesListProps> = ({
         </div>
       )}
 
+      {/* Notes that need an earlier password: never let them look deleted */}
+      {unreadableCount > 0 && (
+        <button
+          type="button"
+          onClick={openAuthModal}
+          className="w-full px-3 py-2 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-200 text-left shrink-0 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
+        >
+          {unreadableCount} {unreadableCount === 1 ? "note can't" : "notes can't"} be opened.{' '}
+          <span className="font-semibold underline">Use an earlier password</span>
+        </button>
+      )}
+
       {/* Notes List / Gallery container */}
       <div className="flex-1 overflow-y-auto p-2 pb-28 md:pb-2">
         {filteredNotes.length === 0 ? (
@@ -873,6 +888,8 @@ export const NotesList: React.FC<NotesListProps> = ({
                 ? `No notes matching "${searchQuery}"`
                 : selectedFolderId === 'checklists'
                 ? 'No Checklists Yet'
+                : unreadableCount > 0
+                ? 'Your notes are still locked'
                 : 'No Notes Yet'}
             </p>
             {!searchQuery && currentFolder?.id !== 'trash' && !isSelectionMode && (

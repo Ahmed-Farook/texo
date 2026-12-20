@@ -276,6 +276,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                   {isChangingPassword && (
                     <form onSubmit={handleChangePassword} className="px-3.5 pb-3.5 pt-1 space-y-2.5">
+                      <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
+                        Update texō on your other devices first. You may need to sign in there again with the new password.
+                      </p>
                       <input
                         type="password"
                         required
