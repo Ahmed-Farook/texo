@@ -1,8 +1,8 @@
 import { Folder, Note } from '../types/note';
 
-const NOTES_STORAGE_KEY = 'apple_notes_data_v1';
-const NOTES_BACKUP_STORAGE_KEY = 'apple_notes_backup_v1';
-const FOLDERS_STORAGE_KEY = 'apple_notes_folders_v1';
+export const NOTES_STORAGE_KEY = 'apple_notes_data_v1';
+export const NOTES_BACKUP_STORAGE_KEY = 'apple_notes_backup_v1';
+export const FOLDERS_STORAGE_KEY = 'apple_notes_folders_v1';
 
 export const SYSTEM_FOLDERS: Folder[] = [
   { id: 'default', name: 'Notes', isSystem: true },
@@ -143,7 +143,8 @@ export const loadStoredNotes = (): Note[] => {
     }
     if (!data) return INITIAL_NOTES;
     const parsed = JSON.parse(data);
-    if (!Array.isArray(parsed) || parsed.length === 0) return INITIAL_NOTES;
+    if (!Array.isArray(parsed)) return INITIAL_NOTES;
+    if (parsed.length === 0) return [];
 
     // Migrate users who still have the legacy 3 default sample notes
     const isLegacyDefault =
@@ -338,7 +339,7 @@ export const loadStoredFolders = (): Folder[] => {
           f.id !== 'trash'
         )
     );
-    return sanitized.length > 0 ? sanitized : INITIAL_FOLDERS;
+    return sanitized;
   } catch (err) {
     console.error('Failed to load folders from localStorage', err);
     return INITIAL_FOLDERS;

@@ -13,6 +13,7 @@ import {
   getPurgedAt,
   noteOwnWrite,
   isOwnWrite,
+  isSyncUser,
 } from './syncState';
 
 export interface DbNote {
@@ -394,7 +395,9 @@ function reportWrite(ok: boolean): void {
   } catch (_) {}
 }
 
-function markUploaded(note: Note): void {
+function markUploaded(note: Note, userId: string): void {
+  // Finished after switching accounts: the bookkeeping now belongs to someone else
+  if (!isSyncUser(userId)) return;
   if (note.isPurged) {
     forgetSyncBase(note.id);
   } else {
@@ -415,7 +418,7 @@ export async function batchUpsertNotesToCloud(
     const payloads = await Promise.all(notes.map((n) => noteToDb(n, userId, key)));
     const { error } = await supabase.from('notes').upsert(payloads);
     if (!error) {
-      notes.forEach(markUploaded);
+      notes.forEach((n) => markUploaded(n, userId));
     } else {
       console.warn('Batch upsert notes encountered error, falling back to individual upserts:', error);
       // Fallback: upsert individually so one bad note doesn't block the rest
@@ -426,7 +429,7 @@ export async function batchUpsertNotesToCloud(
             allOk = false;
             console.warn('Individual note upsert failed:', notes[i].id, indErr);
           } else {
-            markUploaded(notes[i]);
+            markUploaded(notes[i], userId);
           }
         } catch (_) {
           allOk = false;
@@ -489,7 +492,7 @@ export async function upsertNoteToCloud(note: Note, userId: string, key: CryptoK
       reportWrite(false);
       return false;
     }
-    markUploaded(note);
+    markUploaded(note, userId);
     reportWrite(true);
     return true;
   } catch (err) {

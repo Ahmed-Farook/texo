@@ -238,7 +238,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       localStorage.removeItem(`apple_notes_e2ee_${user.id}`);
     }
     await clearCloudCredentialsFromAndroidWidget();
-    await supabase.auth.signOut();
+    // Only this device: the account stays signed in on the user's other devices
+    await supabase.auth.signOut({ scope: 'local' });
     setSession(null);
     setUser(null);
     setEncryptionKey(null);

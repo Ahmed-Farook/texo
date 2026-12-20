@@ -19,6 +19,7 @@ import {
   saveStoredFolders,
   SYSTEM_FOLDERS,
   INITIAL_NOTES,
+  INITIAL_FOLDERS,
   isChecklistNote,
   hasRichNoteContent,
   isUneditedDraftNote,
@@ -55,6 +56,19 @@ import {
   forgetSyncBase,
   getPurgedAt,
 } from '../utils/syncState';
+import {
+  addGuestNotes,
+  countUnsyncedNotes,
+  enterAccount,
+  getNotesOwner,
+  GUEST,
+  guestNotesToAskAbout,
+  keepGuestNotesSeparate,
+  keepNotesWithoutAccount,
+  leaveAccount,
+  onNotesOwnerChangedElsewhere,
+  Space,
+} from '../utils/accountSpace';
 import {
   exportSingleNote,
   exportNotesAsZip,
@@ -173,6 +187,17 @@ interface NotesContextType {
 
   // Cloud Synchronization
   syncWithCloud: (showIndicator?: boolean, force?: boolean) => Promise<void>;
+
+  // Switching accounts
+  /** Uploads what's left; tells how many notes still aren't in the cloud and if it was reached. */
+  syncBeforeSignOut: () => Promise<{ unsynced: number; synced: boolean }>;
+  /** Call right after signing out: removes the account's notes from this device. */
+  removeAccountNotes: () => void;
+  /** Call right after deleting the account: its notes stay on this device. */
+  detachAccountNotes: () => void;
+  /** Notes written while signed out, waiting for the user to choose if this account gets them. */
+  guestNotesCount: number;
+  answerGuestNotes: (add: boolean) => Promise<void>;
 }
 
 export async function hashNotePassword(password: string, salt: string = ''): Promise<string> {
@@ -190,6 +215,9 @@ const WELCOME_NOTE_ID = 'note-welcome';
 const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  // Whose notes are loaded: an account id, or GUEST for notes written while signed out
+  const [notesOwner, setNotesOwner] = useState<string>(() => getNotesOwner());
+  const [guestNotesCount, setGuestNotesCount] = useState<number>(() => guestNotesToAskAbout(notesOwner));
   const [notes, setNotes] = useState<Note[]>(() => loadStoredNotes());
   const [folders, setFolders] = useState<Folder[]>(() => loadStoredFolders());
   const [selectedFolderId, setSelectedFolderIdState] = useState<string>('default');
@@ -223,7 +251,12 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return 'light';
   });
 
-  const { user, setSyncStatus, encryptionKey } = useAuth();
+  const { user: authUser, setSyncStatus, encryptionKey } = useAuth();
+  // Everything below only syncs while the loaded notes belong to the signed-in account
+  const user = authUser && authUser.id === notesOwner ? authUser : null;
+  // Lets work that finishes after an account switch notice it and stop
+  const syncedAccountRef = useRef<string | null>(null);
+  syncedAccountRef.current = user ? user.id : null;
   const encryptionKeyRef = useRef<CryptoKey | null>(encryptionKey);
   encryptionKeyRef.current = encryptionKey;
 
@@ -281,19 +314,29 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, [flushCloudTimerForNote, discardDrafts]);
 
   const isSyncingRef = useRef(false);
+  const syncingAccountRef = useRef<string | null>(null);
+  const lastSyncOkRef = useRef(false);
   const lastSyncTimeRef = useRef<number>(0);
   const lastFullSyncAtRef = useRef<number>(0);
 
   // Fast, reliable bidirectional cloud synchronization
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const syncWithCloud = useCallback(async (showIndicator = false, force = false): Promise<void> => {
+    const isCurrent = () => Boolean(user) && syncedAccountRef.current === user?.id;
     if (!user || !encryptionKeyRef.current) return;
-    // A sync is already running: let callers await that one instead of racing it
-    if (isSyncingRef.current) return syncPromiseRef.current ?? undefined;
+    while (isSyncingRef.current) {
+      // A sync is already running: let callers await that one instead of racing it
+      if (syncingAccountRef.current === user.id) return syncPromiseRef.current ?? undefined;
+      // It belongs to the previous account: let it stop first
+      await syncPromiseRef.current;
+    }
+    if (!isCurrent() || !encryptionKeyRef.current) return;
     // Debounce rapid repeated sync calls unless explicitly forced
     if (!force && Date.now() - lastSyncTimeRef.current < 2000) return;
 
     isSyncingRef.current = true;
+    syncingAccountRef.current = user.id;
+    lastSyncOkRef.current = false;
     let resolveRun: () => void = () => {};
     syncPromiseRef.current = new Promise<void>((resolve) => { resolveRun = resolve; });
     if (showIndicator) setSyncStatus('syncing');
@@ -301,7 +344,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     // If a request hangs, don't keep showing "syncing" forever — but don't claim "synced" either
     const safetyTimer = setTimeout(() => {
-      setSyncStatus('error');
+      if (isCurrent()) setSyncStatus('error');
     }, 30000);
 
     try {
@@ -320,6 +363,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         ),
         fetchUserFolders(encryptionKeyRef.current, foldersRef.current),
       ]);
+      if (!isCurrent()) return;
 
       const isLegacySampleSet =
         fetched.full &&
@@ -332,6 +376,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           deleteNoteFromCloud('note-roadmap'),
           deleteNoteFromCloud('note-weekend-ideas'),
         ]);
+        if (!isCurrent()) return;
         fetched.notes = INITIAL_NOTES;
       }
 
@@ -364,8 +409,13 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(persistedLocalNotes, fetched);
       // Never upload the untouched shared-id seed note
       const notesToUpload = mergedToUpload.filter((n) => n.id !== WELCOME_NOTE_ID);
+      // A brand-new account starts with the welcome note and starter folders
+      const isNewAccount =
+        fetched.full && fetched.notes.length === 0 && remoteFolders.length === 0 &&
+        mergedNotes.length === 0 && foldersRef.current.length === 0;
+      if (isNewAccount) mergedNotes.push(...INITIAL_NOTES);
       const { merged: mergedFolders, toUpload: foldersToUpload } = mergeFolders(
-        foldersRef.current,
+        isNewAccount ? INITIAL_FOLDERS : foldersRef.current,
         remoteFolders
       );
 
@@ -390,13 +440,16 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           batchUpsertFoldersToCloud(foldersToUpload, user.id, encryptionKeyRef.current),
         ]);
         uploadsOk = notesOk && foldersOk;
+        if (!isCurrent()) return;
         flushSyncBase();
       }
       clearTimeout(safetyTimer);
+      lastSyncOkRef.current = uploadsOk;
       setSyncStatus(uploadsOk ? 'synced' : 'error');
     } catch (err) {
       clearTimeout(safetyTimer);
       console.warn('Sync error:', err);
+      if (!isCurrent()) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setSyncStatus('offline');
       } else {
@@ -484,6 +537,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           try {
             const row = payload.new as DbNote;
             const remoteNote = await dbToNote(row, encryptionKeyRef.current);
+            if (!isMounted || syncedAccountRef.current !== user.id) return;
             const st = Number(row.server_updated_at) || undefined;
             const toUpload: Note[] = [];
             setNotes(prev => {
@@ -546,6 +600,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           try {
             const remoteFolder = await dbToFolder(payload.new as DbFolder, encryptionKeyRef.current);
+            if (!isMounted || syncedAccountRef.current !== user.id) return;
             if (!remoteFolder || !remoteFolder.name || !remoteFolder.name.trim() || remoteFolder.id === 'default' || remoteFolder.id === 'checklists' || remoteFolder.id === 'trash') {
               return;
             }
@@ -726,24 +781,29 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return () => clearInterval(interval);
   }, [user]);
 
+  // Another tab may have switched accounts: never save these notes over that account's
+  const saveNotes = useCallback((toSave: Note[]) => {
+    if (getNotesOwner() === notesOwner) saveStoredNotes(toSave);
+  }, [notesOwner]);
+
   // Snappy debounced persistence: never blocks typing or UI updates
   useEffect(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      saveStoredNotes(notes);
+      saveNotes(notes);
     }, 250);
 
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [notes]);
+  }, [notes, saveNotes]);
 
   // Flush pending save on window blur / hide
   useEffect(() => {
     const handleFlush = () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
-        saveStoredNotes(notes);
+        saveNotes(notes);
       }
       if (user && encryptionKeyRef.current) {
         for (const noteId of Object.keys(cloudSaveTimers.current)) {
@@ -764,12 +824,102 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       window.removeEventListener('pagehide', handleFlush);
       window.removeEventListener('blur', handleFlush);
     };
-  }, [notes, user]);
+  }, [notes, user, saveNotes]);
 
   // Persist folders
   useEffect(() => {
-    saveStoredFolders(folders);
-  }, [folders]);
+    if (getNotesOwner() === notesOwner) saveStoredFolders(folders);
+  }, [folders, notesOwner]);
+
+  // Shows another space's notes, leaving nothing of the previous one open, selected or waiting
+  const showSpace = useCallback((owner: string, space: Space) => {
+    syncedAccountRef.current = null;
+    Object.values(cloudSaveTimers.current).forEach(clearTimeout);
+    cloudSaveTimers.current = {};
+    lastSyncTimeRef.current = 0;
+    lastFullSyncAtRef.current = 0;
+    notesRef.current = space.notes;
+    foldersRef.current = space.folders;
+    setNotes(space.notes);
+    setFolders(space.folders);
+    setNotesOwner(owner);
+    setGuestNotesCount(guestNotesToAskAbout(owner));
+    setActiveNoteIdState(null);
+    setMobileViewState('list');
+    setSelectedFolderIdState('default');
+    setSearchQuery('');
+    setIsSelectionMode(false);
+    setSelectedNoteIds([]);
+    setUnlockedNoteIds(new Set());
+    setPendingTrashDelete(null);
+    setWidgetPinnedNoteId(null);
+    setWidgetPinnedNoteIdState(null);
+  }, []);
+
+  // Signed in to an account whose notes aren't the ones loaded: swap them
+  useEffect(() => {
+    if (!authUser || authUser.id === notesOwner) return;
+    if (getNotesOwner() !== notesOwner) {
+      window.location.reload(); // Another tab already switched
+      return;
+    }
+    try {
+      const space = enterAccount(authUser.id, { notes: notesRef.current, folders: foldersRef.current });
+      showSpace(authUser.id, space);
+    } catch (err) {
+      // Storage is full. Nothing was changed, and nothing syncs while the notes are someone else's
+      console.error("Couldn't switch accounts:", err);
+      setSyncStatus('error');
+    }
+  }, [authUser, notesOwner, showSpace, setSyncStatus]);
+
+  // Another tab signed in or out: load the notes that belong here now
+  useEffect(() => onNotesOwnerChangedElsewhere(() => window.location.reload()), []);
+
+  const syncBeforeSignOut = useCallback(async () => {
+    if (!user) return { unsynced: 0, synced: true };
+    setActiveNoteId(null);
+    const work = (async () => {
+      await applyPendingWidgetOps();
+      await new Promise((resolve) => setTimeout(resolve, 50)); // let widget changes reach the notes
+      Object.values(cloudSaveTimers.current).forEach(clearTimeout);
+      cloudSaveTimers.current = {};
+      await syncWithCloud(true, true);
+      return lastSyncOkRef.current;
+    })();
+    const giveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 20000));
+    const synced = Boolean(encryptionKeyRef.current) && (await Promise.race([work, giveUp]));
+    return { unsynced: countUnsyncedNotes(user.id, notesRef.current), synced };
+  }, [user, setActiveNoteId, applyPendingWidgetOps, syncWithCloud]);
+
+  const removeAccountNotes = useCallback(() => {
+    if (notesOwner !== GUEST) showSpace(GUEST, leaveAccount(notesOwner));
+  }, [notesOwner, showSpace]);
+
+  const detachAccountNotes = useCallback(() => {
+    if (notesOwner === GUEST) return;
+    const live = { notes: notesRef.current, folders: foldersRef.current };
+    showSpace(GUEST, keepNotesWithoutAccount(notesOwner, live));
+  }, [notesOwner, showSpace]);
+
+  const answerGuestNotes = useCallback(async (add: boolean) => {
+    if (!add) {
+      keepGuestNotesSeparate();
+      setGuestNotesCount(0);
+      return;
+    }
+    if (!user) return;
+    // Get the account's own notes first, so a note with the same id isn't overwritten
+    await syncWithCloud(true, true);
+    if (syncedAccountRef.current !== user.id) return;
+    const next = addGuestNotes(user.id, { notes: notesRef.current, folders: foldersRef.current });
+    notesRef.current = next.notes;
+    foldersRef.current = next.folders;
+    setFolders(next.folders);
+    setNotes(next.notes);
+    setGuestNotesCount(0);
+    syncWithCloud(true, true);
+  }, [user, syncWithCloud]);
 
   const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
@@ -1922,6 +2072,11 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         sharedNoteLoading,
         sharedNoteError,
         syncWithCloud,
+        syncBeforeSignOut,
+        removeAccountNotes,
+        detachAccountNotes,
+        guestNotesCount: user ? guestNotesCount : 0,
+        answerGuestNotes,
       }}
     >
       {children}

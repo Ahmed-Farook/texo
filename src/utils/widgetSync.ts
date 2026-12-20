@@ -468,6 +468,8 @@ export async function syncNoteToAndroidWidget(notes: Note[], activeNoteId: strin
         items: [],
       });
     } catch (_) {}
+    // Empties the list too, e.g. after signing out
+    await syncAllChecklistsToAndroidWidget(notes);
     return;
   }
 

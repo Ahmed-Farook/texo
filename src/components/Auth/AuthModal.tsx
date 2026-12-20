@@ -29,13 +29,14 @@ export const AuthModal: React.FC = () => {
     unlockWithPassword,
     syncStatus,
   } = useAuth();
-  const { syncWithCloud } = useNotes();
+  const { syncWithCloud, syncBeforeSignOut, removeAccountNotes } = useNotes();
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [unlockPassword, setUnlockPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [signOutWarning, setSignOutWarning] = useState<{ unsynced: number } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -103,9 +104,28 @@ export const AuthModal: React.FC = () => {
   const handleSignOut = async () => {
     triggerHaptic();
     setIsLoading(true);
-    await signOut();
-    setIsLoading(false);
-    closeAuthModal();
+    try {
+      const { unsynced, synced } = await syncBeforeSignOut();
+      if (unsynced > 0 || !synced) {
+        setSignOutWarning({ unsynced });
+        return;
+      }
+      await finishSignOut();
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const finishSignOut = async () => {
+    setIsLoading(true);
+    try {
+      await signOut();
+      removeAccountNotes();
+      setSignOutWarning(null);
+      closeAuthModal();
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const modalContent = (
@@ -123,7 +143,10 @@ export const AuthModal: React.FC = () => {
             </h3>
           </div>
           <button
-            onClick={closeAuthModal}
+            onClick={() => {
+              setSignOutWarning(null);
+              closeAuthModal();
+            }}
             className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 p-1 rounded-full transition-colors"
           >
             <X size={16} />
@@ -256,13 +279,51 @@ export const AuthModal: React.FC = () => {
 
               <p className="text-[11px] text-neutral-400">Password and account deletion are in Settings.</p>
 
-              <button
-                onClick={handleSignOut}
-                disabled={isLoading}
-                className="w-full py-2 px-4 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors disabled:opacity-50"
-              >
-                {isLoading ? 'Signing Out...' : 'Sign Out'}
-              </button>
+              {signOutWarning ? (
+                <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 space-y-2.5 text-left">
+                  <p className="text-xs font-semibold text-red-700 dark:text-red-300">
+                    {signOutWarning.unsynced > 0
+                      ? `${signOutWarning.unsynced} ${signOutWarning.unsynced === 1 ? "note hasn't" : "notes haven't"} synced yet`
+                      : "texō couldn't reach the cloud"}
+                  </p>
+                  <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
+                    {signOutWarning.unsynced > 0
+                      ? 'Signing out removes your notes from this device, so those changes would be lost. To keep them, stay signed in until texō has synced.'
+                      : "Signing out removes your notes from this device. Your latest changes may not be in the cloud yet."}
+                  </p>
+                  <div className="flex items-center space-x-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={() => setSignOutWarning(null)}
+                      className="flex-1 py-2 rounded-lg bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      Stay signed in
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isLoading}
+                      onClick={finishSignOut}
+                      className="px-3 py-2 rounded-lg border border-red-300 dark:border-red-900 text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-950/60 text-xs font-semibold transition-colors disabled:opacity-50"
+                    >
+                      {isLoading ? 'Signing out...' : 'Sign out anyway'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <button
+                    onClick={handleSignOut}
+                    disabled={isLoading}
+                    className="w-full py-2 px-4 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors disabled:opacity-50"
+                  >
+                    {isLoading ? 'Syncing and signing out...' : 'Sign Out'}
+                  </button>
+                  <p className="text-[11px] text-neutral-400">
+                    Your notes are removed from this device and come back when you sign in again.
+                  </p>
+                </div>
+              )}
             </div>
           ) : (
             /* Sign in / Sign up form */

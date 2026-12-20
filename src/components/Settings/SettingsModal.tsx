@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
+import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { hasWidgets } from '../../utils/widgetSync';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
@@ -52,6 +53,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenUpdate,
 }) => {
   const { user, openAuthModal, changePassword, deleteAccount } = useAuth();
+  const { detachAccountNotes } = useNotes();
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -114,6 +116,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (error) {
         setErrorMsg(error.message);
       } else {
+        detachAccountNotes();
         onClose();
       }
     } catch (err: any) {
@@ -323,7 +326,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
                     <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
                       This will permanently delete all your encrypted notes and folders from the cloud server and sign
-                      you out. This action cannot be undone.
+                      you out. Notes already on this device stay here. This action cannot be undone.
                     </p>
                     <div className="flex items-center space-x-2 pt-1">
                       <button

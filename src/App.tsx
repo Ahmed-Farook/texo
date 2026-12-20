@@ -3,6 +3,7 @@ import { AuthProvider } from './store/AuthContext';
 import { NotesProvider } from './store/NotesContext';
 import { Layout } from './components/Layout';
 import { AuthModal } from './components/Auth/AuthModal';
+import { GuestNotesModal } from './components/Auth/GuestNotesModal';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -77,6 +78,7 @@ function App() {
         <NotesProvider>
           <Layout />
           <AuthModal />
+          <GuestNotesModal />
         </NotesProvider>
       </AuthProvider>
     </ErrorBoundary>
