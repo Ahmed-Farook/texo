@@ -79,6 +79,7 @@ import {
   parseImportedFiles,
 } from '../utils/noteExportImport';
 import { promptBiometricAuth } from '../utils/biometrics';
+import { isStorageHealthy, onStorageHealth } from '../utils/noteStore';
 import {
   syncNoteToAndroidWidget,
   syncPendingWidgetToggles,
@@ -196,15 +197,17 @@ interface NotesContextType {
   /** Uploads what's left; tells how many notes still aren't in the cloud and if it was reached. */
   syncBeforeSignOut: () => Promise<{ unsynced: number; synced: boolean }>;
   /** Call right after signing out: removes the account's notes from this device. */
-  removeAccountNotes: () => void;
+  removeAccountNotes: () => Promise<void>;
   /** Call right after deleting the account: its notes stay on this device. */
-  detachAccountNotes: () => void;
+  detachAccountNotes: () => Promise<void>;
   /** Notes written while signed out, waiting for the user to choose if this account gets them. */
   guestNotesCount: number;
   answerGuestNotes: (add: boolean) => Promise<void>;
 
   /** Notes in the cloud that the current key can't open (saved with an earlier password). */
   unreadableCount: number;
+  /** False while notes can't be saved on this device, usually because it's full */
+  storageOk: boolean;
   unreadableFolderCount: number;
   /** Opens them with an earlier password. Returns how many were recovered. */
   openWithEarlierPassword: (password: string) => Promise<number>;
@@ -328,6 +331,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const lastSyncOkRef = useRef(false);
   const unreadableRef = useRef<Map<string, number>>(new Map());
   const [unreadableCount, setUnreadableCount] = useState(0);
+  const [storageOk, setStorageOk] = useState(isStorageHealthy);
+  useEffect(() => onStorageHealth(setStorageOk), []);
   const lastSyncTimeRef = useRef<number>(0);
   const lastFullSyncAtRef = useRef<number>(0);
 
@@ -802,7 +807,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // Another tab may have switched accounts: never save these notes over that account's
   const saveNotes = useCallback((toSave: Note[]) => {
-    if (getNotesOwner() === notesOwner) saveStoredNotes(toSave);
+    if (getNotesOwner() === notesOwner) saveStoredNotes(toSave, notesOwner);
   }, [notesOwner]);
 
   // Snappy debounced persistence: never blocks typing or UI updates
@@ -847,7 +852,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // Persist folders
   useEffect(() => {
-    if (getNotesOwner() === notesOwner) saveStoredFolders(folders);
+    if (getNotesOwner() === notesOwner) saveStoredFolders(folders, notesOwner);
   }, [folders, notesOwner]);
 
   // Shows another space's notes, leaving nothing of the previous one open, selected or waiting
@@ -878,20 +883,25 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, []);
 
   // Signed in to an account whose notes aren't the ones loaded: swap them
+  const switchingRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!authUser || authUser.id === notesOwner) return;
+    if (!authUser || authUser.id === notesOwner || switchingRef.current === authUser.id) return;
     if (getNotesOwner() !== notesOwner) {
       window.location.reload(); // Another tab already switched
       return;
     }
-    try {
-      const space = enterAccount(authUser.id, { notes: notesRef.current, folders: foldersRef.current });
-      showSpace(authUser.id, space);
-    } catch (err) {
-      // Storage is full. Nothing was changed, and nothing syncs while the notes are someone else's
-      console.error("Couldn't switch accounts:", err);
-      setSyncStatus('error');
-    }
+    switchingRef.current = authUser.id;
+    const userId = authUser.id;
+    enterAccount(userId, { notes: notesRef.current, folders: foldersRef.current })
+      .then((space) => showSpace(userId, space))
+      .catch((err) => {
+        // Storage is full. Nothing was changed, and nothing syncs while the notes are someone else's
+        console.error("Couldn't switch accounts:", err);
+        setSyncStatus('error');
+      })
+      .finally(() => {
+        switchingRef.current = null;
+      });
   }, [authUser, notesOwner, showSpace, setSyncStatus]);
 
   // Another tab signed in or out: load the notes that belong here now
@@ -916,14 +926,14 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return { unsynced: unsynced + onlyHere, synced };
   }, [user, setActiveNoteId, applyPendingWidgetOps, syncWithCloud]);
 
-  const removeAccountNotes = useCallback(() => {
-    if (notesOwner !== GUEST) showSpace(GUEST, leaveAccount(notesOwner));
+  const removeAccountNotes = useCallback(async () => {
+    if (notesOwner !== GUEST) showSpace(GUEST, await leaveAccount(notesOwner));
   }, [notesOwner, showSpace]);
 
-  const detachAccountNotes = useCallback(() => {
+  const detachAccountNotes = useCallback(async () => {
     if (notesOwner === GUEST) return;
     const live = { notes: notesRef.current, folders: foldersRef.current };
-    showSpace(GUEST, keepNotesWithoutAccount(notesOwner, live));
+    showSpace(GUEST, await keepNotesWithoutAccount(notesOwner, live));
   }, [notesOwner, showSpace]);
 
   const openWithEarlierPassword = useCallback(async (password: string) => {
@@ -950,7 +960,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     // Get the account's own notes first, so a note with the same id isn't overwritten
     await syncWithCloud(true, true);
     if (syncedAccountRef.current !== user.id) return;
-    const next = addGuestNotes(user.id, { notes: notesRef.current, folders: foldersRef.current });
+    const next = await addGuestNotes(user.id, { notes: notesRef.current, folders: foldersRef.current });
     notesRef.current = next.notes;
     foldersRef.current = next.folders;
     setFolders(next.folders);
@@ -2116,6 +2126,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         guestNotesCount: user ? guestNotesCount : 0,
         answerGuestNotes,
         unreadableCount: user ? unreadableCount : 0,
+        storageOk,
         unreadableFolderCount: user ? folders.filter((f) => f.name === LOCKED_FOLDER).length : 0,
         openWithEarlierPassword,
       }}

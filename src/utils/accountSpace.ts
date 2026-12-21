@@ -1,31 +1,23 @@
-import { Folder, Note } from '../types/note';
-import {
-  FOLDERS_STORAGE_KEY,
-  INITIAL_FOLDERS,
-  INITIAL_NOTES,
-  NOTES_BACKUP_STORAGE_KEY,
-  NOTES_STORAGE_KEY,
-} from './storage';
-import { clearSyncState, getPurgedAt, getSyncBase, hasLocalChanges, OWNER_KEY, setSyncUser } from './syncState';
+import { Note } from '../types/note';
+import { INITIAL_FOLDERS, INITIAL_NOTES } from './storage';
+import { clearSyncState, getPurgedAt, getSyncBase, hasLocalChanges, setSyncUser } from './syncState';
+import * as noteStore from './noteStore';
+import type { Space } from './noteStore';
 
 /**
  * Keeps each account's notes apart on this device.
  *
  * The main note storage holds one "space" at a time: an account's notes, or the notes written while
- * signed out ("guest"). OWNER_KEY says whose they are. Notes only sync with the account that owns
+ * signed out ("guest"); noteStore knows whose they are. Notes only sync with the account that owns
  * the space, so signing in to another account can never upload them there.
- * Spaces that aren't loaded wait under SPACE_PREFIX: guest notes while an account is signed in, and
+ * Spaces that aren't loaded wait aside in noteStore: guest notes while an account is signed in, and
  * an account's unsynced edits if its login expired and someone else signed in.
  */
 
-const SPACE_PREFIX = 'texo_space_v1:';
 const ASK_GUEST_KEY = 'texo_ask_guest_notes_v1';
 export const GUEST = 'guest';
 
-export interface Space {
-  notes: Note[];
-  folders: Folder[];
-}
+export type { Space };
 
 const welcomeSeed = INITIAL_NOTES[0];
 const starterSpace = (): Space => ({ notes: INITIAL_NOTES, folders: INITIAL_FOLDERS });
@@ -37,71 +29,22 @@ export const isUntouchedWelcome = (n: Note): boolean =>
 /** Notes the user could lose: not blank drafts, not the untouched welcome note. */
 const realNotes = (notes: Note[]): Note[] => notes.filter((n) => !n.isDraft && !isUntouchedWelcome(n));
 
-/** Who owns the loaded notes. On the first run of this version: whoever is signed in. */
-export function getNotesOwner(): string {
-  const saved = localStorage.getItem(OWNER_KEY);
-  if (saved) return saved;
-  let owner = GUEST;
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i) || '';
-      if (!/^sb-.+-auth-token$/.test(key)) continue;
-      const id = JSON.parse(localStorage.getItem(key) || 'null')?.user?.id;
-      if (typeof id === 'string' && id) owner = id;
-    }
-    localStorage.setItem(OWNER_KEY, owner);
-  } catch (_) {}
-  return owner;
-}
+/** Who owns the loaded notes. */
+export const getNotesOwner = (): string => noteStore.getOwner();
 
-export function onNotesOwnerChangedElsewhere(callback: () => void): () => void {
-  const listener = (e: StorageEvent) => {
-    if (e.key === OWNER_KEY && e.newValue !== e.oldValue) callback();
-  };
-  window.addEventListener('storage', listener);
-  return () => window.removeEventListener('storage', listener);
-}
+/** Another tab switched accounts (or this tab's view is out of date). */
+export const onNotesOwnerChangedElsewhere = noteStore.onOwnerChangedElsewhere;
 
-function readSpace(id: string): Space | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(SPACE_PREFIX + id) || 'null');
-    return raw && Array.isArray(raw.notes) && Array.isArray(raw.folders) ? raw : null;
-  } catch (_) {
-    return null;
-  }
-}
-
-/** Writes all values or, if storage is full, none of them. `null` removes a key. */
-function commit(changes: Record<string, string | null>): void {
-  const before = Object.keys(changes).map((key) => [key, localStorage.getItem(key)] as const);
-  const apply = (entries: (readonly [string, string | null])[]) => {
-    // Removing first frees the space the new values need
-    entries.forEach(([key]) => localStorage.removeItem(key));
-    entries.forEach(([key, value]) => {
-      if (value !== null) localStorage.setItem(key, value);
-    });
-  };
-  try {
-    apply(Object.entries(changes));
-  } catch (err) {
-    apply(before);
-    throw err;
-  }
-}
-
-/** The rolling backup is dropped too, so it can't bring back another account's notes. */
-const mainSpace = (owner: string, space: Space): Record<string, string | null> => ({
-  [NOTES_STORAGE_KEY]: JSON.stringify(space.notes),
-  [NOTES_BACKUP_STORAGE_KEY]: null,
-  [FOLDERS_STORAGE_KEY]: JSON.stringify(space.folders),
-  [OWNER_KEY]: owner,
-});
+const readSpace = (id: string): Space | null => {
+  const raw = noteStore.getSpace(id);
+  return raw && Array.isArray(raw.notes) && Array.isArray(raw.folders) ? raw : null;
+};
 
 /** Sets the loaded notes aside and loads `userId`'s space. Cloud notes arrive with the next sync. */
-export function enterAccount(userId: string, live: Space): Space {
+export async function enterAccount(userId: string, live: Space): Promise<Space> {
   const from = getNotesOwner();
   const liveNotes = realNotes(live.notes);
-  const changes: Record<string, string | null> = {};
+  const spaces: Record<string, Space | null> = {};
   const next: Space = readSpace(userId) || { notes: [], folders: [] };
   let guest = readSpace(GUEST);
 
@@ -115,31 +58,27 @@ export function enterAccount(userId: string, live: Space): Space {
       next.folders = live.folders;
     }
     guest = { notes: liveNotes.filter((n) => !getSyncBase(n.id)), folders: live.folders };
-    changes[SPACE_PREFIX + GUEST] = guest.notes.length > 0 ? JSON.stringify(guest) : null;
+    spaces[GUEST] = guest.notes.length > 0 ? guest : null;
   } else {
     // That account's login ended without signing out: keep what its cloud doesn't have yet
     setSyncUser(from);
     const unsynced = liveNotes.filter(hasLocalChanges);
-    changes[SPACE_PREFIX + from] =
-      unsynced.length > 0 ? JSON.stringify({ notes: unsynced, folders: live.folders }) : null;
+    spaces[from] = unsynced.length > 0 ? { notes: unsynced, folders: live.folders } : null;
     setSyncUser(userId);
   }
 
-  changes[SPACE_PREFIX + userId] = null;
-  changes[ASK_GUEST_KEY] = guest?.notes.some((n) => !n.isTrash) ? userId : null;
-  commit({ ...changes, ...mainSpace(userId, next) });
+  spaces[userId] = null;
+  await noteStore.replaceLoaded({ owner: userId, space: next, spaces });
+  if (guest?.notes.some((n) => !n.isTrash)) localStorage.setItem(ASK_GUEST_KEY, userId);
+  else localStorage.removeItem(ASK_GUEST_KEY);
   return next;
 }
 
 /** After signing out: removes the account's notes from this device and loads the guest notes. */
-export function leaveAccount(userId: string): Space {
+export async function leaveAccount(userId: string): Promise<Space> {
   const guest = readSpace(GUEST) || starterSpace();
-  commit({
-    [SPACE_PREFIX + userId]: null,
-    [SPACE_PREFIX + GUEST]: null,
-    [ASK_GUEST_KEY]: null,
-    ...mainSpace(GUEST, guest),
-  });
+  await noteStore.replaceLoaded({ owner: GUEST, space: guest, spaces: { [userId]: null, [GUEST]: null } });
+  localStorage.removeItem(ASK_GUEST_KEY);
   clearSyncState(userId);
   return guest;
 }
@@ -168,17 +107,13 @@ function withGuestNotes(live: Space, guest: Space): Space {
 }
 
 /** After deleting the account: its notes stay here as guest notes, since no cloud copy is left. */
-export function keepNotesWithoutAccount(userId: string, live: Space): Space {
+export async function keepNotesWithoutAccount(userId: string, live: Space): Promise<Space> {
   setSyncUser(null);
   const guest = readSpace(GUEST);
   const own: Space = { notes: live.notes.filter((n) => !n.isDraft), folders: live.folders };
   const next = guest ? withGuestNotes(own, guest) : own;
-  commit({
-    [SPACE_PREFIX + userId]: null,
-    [SPACE_PREFIX + GUEST]: null,
-    [ASK_GUEST_KEY]: null,
-    ...mainSpace(GUEST, next),
-  });
+  await noteStore.replaceLoaded({ owner: GUEST, space: next, spaces: { [userId]: null, [GUEST]: null } });
+  localStorage.removeItem(ASK_GUEST_KEY);
   clearSyncState(userId);
   return next;
 }
@@ -189,15 +124,12 @@ export function guestNotesToAskAbout(userId: string): number {
   return readSpace(GUEST)?.notes.filter((n) => !n.isTrash).length ?? 0;
 }
 
-export function addGuestNotes(userId: string, live: Space): Space {
+export async function addGuestNotes(userId: string, live: Space): Promise<Space> {
   const guest = readSpace(GUEST);
   if (!guest) return live;
   const next = withGuestNotes(live, guest);
-  commit({
-    [SPACE_PREFIX + GUEST]: null,
-    [ASK_GUEST_KEY]: null,
-    ...mainSpace(userId, { ...next, notes: next.notes.filter((n) => !n.isDraft) }),
-  });
+  await noteStore.replaceLoaded({ owner: userId, space: next, spaces: { [GUEST]: null } });
+  localStorage.removeItem(ASK_GUEST_KEY);
   return next;
 }
 

@@ -73,8 +73,9 @@ export const NotesList: React.FC<NotesListProps> = ({
     restoreSelectedNotes,
     exportSelectedNotes,
     unreadableCount,
+    storageOk,
   } = useNotes();
-  const { openAuthModal } = useAuth();
+  const { openAuthModal, user } = useAuth();
 
   const [showMovePicker, setShowMovePicker] = useState(false);
   const [showBulkExportMenu, setShowBulkExportMenu] = useState(false);
@@ -859,6 +860,14 @@ export const NotesList: React.FC<NotesListProps> = ({
       {selectedFolderId === 'trash' && (
         <div className="px-3 py-1.5 bg-[#EFE7D8]/70 dark:bg-[#131B24]/70 border-b border-apple-border/60 dark:border-apple-borderDark/60 text-[11px] text-[#6E7E8E] dark:text-[#8AA0B4] text-center shrink-0">
           Notes in Recently Deleted are permanently deleted after 7 days.
+        </div>
+      )}
+
+      {/* The device is full: changes are kept in memory and saved once there's room */}
+      {!storageOk && (
+        <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900/50 text-[11px] text-red-800 dark:text-red-200 shrink-0">
+          <span className="font-semibold">Your latest changes aren't saved on this device yet.</span> This usually means
+          it's out of space. Free up some space and texō will save them automatically.{user ? ' They still sync to your account.' : ''}
         </div>
       )}
 

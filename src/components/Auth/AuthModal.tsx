@@ -145,7 +145,7 @@ export const AuthModal: React.FC = () => {
     setIsLoading(true);
     try {
       await signOut();
-      removeAccountNotes();
+      await removeAccountNotes();
       setSignOutWarning(null);
       closeAuthModal();
     } finally {

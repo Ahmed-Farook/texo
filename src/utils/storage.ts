@@ -1,8 +1,5 @@
 import { Folder, Note } from '../types/note';
-
-export const NOTES_STORAGE_KEY = 'apple_notes_data_v1';
-export const NOTES_BACKUP_STORAGE_KEY = 'apple_notes_backup_v1';
-export const FOLDERS_STORAGE_KEY = 'apple_notes_folders_v1';
+import * as noteStore from './noteStore';
 
 export const SYSTEM_FOLDERS: Folder[] = [
   { id: 'default', name: 'Notes', isSystem: true },
@@ -137,13 +134,8 @@ export function isUneditedDraftNote(note?: Partial<Note> | null): boolean {
 
 export const loadStoredNotes = (): Note[] => {
   try {
-    let data = localStorage.getItem(NOTES_STORAGE_KEY);
-    if (!data) {
-      data = localStorage.getItem(NOTES_BACKUP_STORAGE_KEY);
-    }
-    if (!data) return INITIAL_NOTES;
-    const parsed = JSON.parse(data);
-    if (!Array.isArray(parsed)) return INITIAL_NOTES;
+    const parsed = noteStore.getNotes();
+    if (!parsed) return INITIAL_NOTES;
     if (parsed.length === 0) return [];
 
     // Migrate users who still have the legacy 3 default sample notes
@@ -157,20 +149,10 @@ export const loadStoredNotes = (): Note[] => {
     }
 
     // Try reading backup notes to recover any notes that got corrupted into empty checklists
-    let backupNotesMap = new Map<string, Note>();
-    try {
-      const backupData = localStorage.getItem(NOTES_BACKUP_STORAGE_KEY);
-      if (backupData) {
-        const backupParsed = JSON.parse(backupData);
-        if (Array.isArray(backupParsed)) {
-          backupParsed.forEach((bn: Note) => {
-            if (bn && bn.id && bn.content && bn.content.length > 60) {
-              backupNotesMap.set(bn.id, bn);
-            }
-          });
-        }
-      }
-    } catch (_) {}
+    const backupNotesMap = new Map<string, Note>();
+    noteStore.getBackups().forEach((bn) => {
+      if (bn && bn.id && bn.content && bn.content.length > 60) backupNotesMap.set(bn.id, bn);
+    });
 
     // Migrate legacy notes, ensure trashed notes are unpinned, and recover notes
     let hasMigration = false;
@@ -276,56 +258,20 @@ export const loadStoredNotes = (): Note[] => {
 
     return parsed;
   } catch (err) {
-    console.error('Failed to load notes from localStorage', err);
+    console.error('Failed to load notes', err);
     return INITIAL_NOTES;
   }
 };
 
-export const saveStoredNotes = (notes: Note[]): void => {
-  try {
-    // Never persist unedited draft notes/checklists to disk or backup
-    const persistableNotes = notes
-      .filter((n) => !n.isDraft)
-      .map(({ isDraft: _discardDraft, ...rest }) => rest as Note);
-    const raw = JSON.stringify(persistableNotes);
-    localStorage.setItem(NOTES_STORAGE_KEY, raw);
-    if (persistableNotes.length > 0) {
-      try {
-        // Preserve rich non-empty snapshots in backup even if a note in `notes` was cleared
-        const existingBackupRaw = localStorage.getItem(NOTES_BACKUP_STORAGE_KEY);
-        if (existingBackupRaw) {
-          const prevBackupArr = JSON.parse(existingBackupRaw);
-          if (Array.isArray(prevBackupArr)) {
-            const prevMap = new Map<string, Note>();
-            prevBackupArr.forEach((bn: Note) => {
-              if (bn && bn.id) prevMap.set(bn.id, bn);
-            });
-            const mergedBackup = persistableNotes.map((n) => {
-              const curText = (n.content || '').replace(/<[^>]*>/g, '').trim();
-              const prev = prevMap.get(n.id);
-              const prevText = (prev?.content || '').replace(/<[^>]*>/g, '').trim();
-              if (curText.length === 0 && prev && prevText.length > 5) {
-                return prev;
-              }
-              return n;
-            });
-            localStorage.setItem(NOTES_BACKUP_STORAGE_KEY, JSON.stringify(mergedBackup));
-            return;
-          }
-        }
-        localStorage.setItem(NOTES_BACKUP_STORAGE_KEY, raw);
-      } catch (_) {}
-    }
-  } catch (err) {
-    console.error('Failed to save notes to localStorage', err);
-  }
+/** Saves the notes of `owner` (default: whoever's notes are loaded). Blank drafts are never saved. */
+export const saveStoredNotes = (notes: Note[], owner: string = noteStore.getOwner()): void => {
+  noteStore.saveNotes(owner, notes.filter((n) => !n.isDraft));
 };
 
 export const loadStoredFolders = (): Folder[] => {
   try {
-    const data = localStorage.getItem(FOLDERS_STORAGE_KEY);
-    if (!data) return INITIAL_FOLDERS;
-    const parsed = JSON.parse(data);
+    const parsed = noteStore.getFolders();
+    if (!parsed) return INITIAL_FOLDERS;
     if (!Array.isArray(parsed)) return INITIAL_FOLDERS;
     const sanitized = parsed.filter(
       (f: any) =>
@@ -341,16 +287,11 @@ export const loadStoredFolders = (): Folder[] => {
     );
     return sanitized;
   } catch (err) {
-    console.error('Failed to load folders from localStorage', err);
+    console.error('Failed to load folders', err);
     return INITIAL_FOLDERS;
   }
 };
 
-export const saveStoredFolders = (folders: Folder[]): void => {
-  try {
-    localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(folders));
-  } catch (err) {
-    console.error('Failed to save folders to localStorage', err);
-  }
+export const saveStoredFolders = (folders: Folder[], owner: string = noteStore.getOwner()): void => {
+  noteStore.saveFolders(owner, folders);
 };
-

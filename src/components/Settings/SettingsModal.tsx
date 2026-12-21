@@ -116,7 +116,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (error) {
         setErrorMsg(error.message);
       } else {
-        detachAccountNotes();
+        await detachAccountNotes();
         onClose();
       }
     } catch (err: any) {
