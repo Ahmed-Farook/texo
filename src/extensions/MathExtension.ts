@@ -1,4 +1,5 @@
-import { Node, mergeAttributes, nodeInputRule, nodePasteRule } from '@tiptap/core';
+import { InputRule, Node, mergeAttributes, nodePasteRule } from '@tiptap/core';
+import { NodeType } from '@tiptap/pm/model';
 import katex from 'katex';
 
 export function isLatexFormula(text: string): boolean {
@@ -39,6 +40,30 @@ export function isLatexFormula(text: string): boolean {
 
   return false;
 }
+
+/**
+ * Turns the typed text into a formula. TipTap's nodeInputRule only replaces the captured part of the
+ * match, which left the $$ marks behind as lines of their own.
+ */
+const mathInputRule = (find: RegExp, type: NodeType) =>
+  new InputRule({
+    find,
+    handler: ({ state, range, match }) => {
+      const $from = state.doc.resolve(range.from);
+      const parent = $from.node(-1);
+      const index = $from.index(-1);
+      let pos: number;
+      // The title, and the first line of a list item, have to stay first: the formula goes below them
+      if ($from.before() > 0 && parent.canReplaceWith(index, index, type)) pos = $from.before();
+      else if (parent.canReplaceWith(index + 1, index + 1, type)) pos = $from.after();
+      else return null;
+
+      const { tr } = state;
+      tr.insert(pos, type.create({ latex: (match[1] || '').trim() }));
+      tr.delete(tr.mapping.map(range.from), tr.mapping.map(range.to));
+      tr.scrollIntoView();
+    },
+  });
 
 export interface MathBlockOptions {
   HTMLAttributes: Record<string, any>;
@@ -141,27 +166,10 @@ export const MathBlock = Node.create<MathBlockOptions>({
 
   addInputRules() {
     return [
-      nodeInputRule({
-        find: /^\$\$([\s\S]+?)\$\$$/,
-        type: this.type,
-        getAttributes: (match) => ({
-          latex: match[1].trim(),
-        }),
-      }),
-      nodeInputRule({
-        find: /^\\\[([\s\S]+?)\\\]$/,
-        type: this.type,
-        getAttributes: (match) => ({
-          latex: match[1].trim(),
-        }),
-      }),
-      nodeInputRule({
-        find: /^\$\$\s$/,
-        type: this.type,
-        getAttributes: () => ({
-          latex: '',
-        }),
-      }),
+      mathInputRule(/^\$\$([\s\S]+?)\$\$$/, this.type),
+      mathInputRule(/^\\\[([\s\S]+?)\\\]$/, this.type),
+      // "$$ " opens an empty formula box
+      mathInputRule(/^\$\$\s$/, this.type),
     ];
   },
 
@@ -210,6 +218,8 @@ export const MathBlock = Node.create<MathBlockOptions>({
           input.placeholder = 'Type or paste LaTeX (e.g. x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a})...';
 
           const finishEditing = () => {
+            // Taking the focused field off the page fires blur, which ends up here again
+            if (!isEditing) return;
             isEditing = false;
             let val = input.value.trim();
             val = val.replace(/^(\$\$|\\\[|\\\()|(\$\$|\\\]|\\\))$/g, '').trim();
@@ -243,7 +253,6 @@ export const MathBlock = Node.create<MathBlockOptions>({
           doneBtn.className =
             'px-3 py-1.5 text-xs font-semibold rounded-md bg-apple-yellow dark:bg-[#2C4A68] text-white shadow-xs hover:opacity-90 transition-opacity';
           doneBtn.textContent = 'Done';
-          doneBtn.onmousedown = (e) => e.preventDefault();
           doneBtn.onclick = (e) => {
             e.stopPropagation();
             finishEditing();
@@ -255,7 +264,6 @@ export const MathBlock = Node.create<MathBlockOptions>({
             'px-2.5 py-1.5 text-xs font-semibold rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors';
           deleteBtn.textContent = 'Delete';
           deleteBtn.title = 'Delete Formula';
-          deleteBtn.onmousedown = (e) => e.preventDefault();
           deleteBtn.onclick = (e) => {
             e.stopPropagation();
             if (typeof getPos === 'function') {
@@ -307,6 +315,11 @@ export const MathBlock = Node.create<MathBlockOptions>({
         }
       };
 
+      // Pressing the box around the field keeps the field focused
+      dom.addEventListener('mousedown', (e) => {
+        if (isEditing && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+      });
+
       dom.addEventListener('click', (e) => {
         if (e.button !== 0) return;
         if (!isEditing && editor.isEditable) {
@@ -326,6 +339,9 @@ export const MathBlock = Node.create<MathBlockOptions>({
           if (!isEditing) renderView();
           return true;
         },
+        // While the field is open its clicks and keys are its own. Otherwise the note takes the focus
+        // back, and typing replaces the formula.
+        stopEvent: () => isEditing,
       };
     };
   },
