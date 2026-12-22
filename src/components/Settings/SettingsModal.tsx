@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -8,14 +8,17 @@ import {
   Key,
   Loader2,
   LogIn,
+  Moon,
   RefreshCw,
   Settings,
   SlidersHorizontal,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
+import { MobilePageHeader } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
 import { hasWidgets } from '../../utils/widgetSync';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
@@ -29,6 +32,8 @@ interface SettingsModalProps {
   updateError: string | null;
   onCheckUpdates: () => void;
   onOpenUpdate: () => void;
+  /** Phone: a full page of the bottom bar instead of a window */
+  isPage?: boolean;
 }
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
@@ -51,9 +56,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   updateError,
   onCheckUpdates,
   onOpenUpdate,
+  isPage = false,
 }) => {
   const { user, openAuthModal, changePassword, deleteAccount } = useAuth();
-  const { detachAccountNotes } = useNotes();
+  const { detachAccountNotes, theme, toggleTheme, importNotes } = useNotes();
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -137,6 +144,273 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     ? "You're on the latest version"
     : 'Updates have not been checked yet';
 
+  // A phone page has room for bigger text and touch targets than the window
+  const row = isPage ? `${rowClass} !text-[15px] !font-medium min-h-[52px]` : rowClass;
+  const input = isPage ? `${inputClass} !text-base h-11` : inputClass;
+
+  const sections = (
+    <>
+      {/* Things the phone has no top bar for */}
+      {isPage && (
+        <section className="space-y-2">
+          <SectionTitle>General</SectionTitle>
+          <div className={cardClass}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              onClick={() => {
+                triggerHaptic();
+                toggleTheme();
+              }}
+              className={row}
+            >
+              <span className="flex items-center gap-2.5">
+                <Moon size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                Dark mode
+              </span>
+              <span
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  theme === 'dark' ? 'bg-[#4B80AD]' : 'bg-[#C9BEAA]'
+                }`}
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
+                    theme === 'dark' ? 'translate-x-5' : ''
+                  }`}
+                />
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic();
+                importInputRef.current?.click();
+              }}
+              className={row}
+            >
+              <span className="flex items-center gap-2.5">
+                <Upload size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                Import notes
+              </span>
+              <ChevronRight size={15} className="text-neutral-400" />
+            </button>
+          </div>
+          <input
+            ref={importInputRef}
+            type="file"
+            multiple
+            accept=".txt,.md,.markdown,.html,.htm,.zip,text/plain,text/markdown,application/zip"
+            className="hidden"
+            onChange={async (e) => {
+              const files = e.target.files;
+              if (files && files.length > 0) await importNotes(files);
+              e.target.value = '';
+            }}
+          />
+        </section>
+      )}
+
+      {/* Customization (Android and Mac: widgets) */}
+      {hasWidgets() && (
+        <section className="space-y-2">
+          <SectionTitle>Customization</SectionTitle>
+          <div className={cardClass}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic();
+                onOpenWidgetSettings();
+              }}
+              className={row}
+            >
+              <span className="flex items-center gap-2.5">
+                <SlidersHorizontal size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                Widgets
+              </span>
+              <ChevronRight size={15} className="text-neutral-400" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Updates */}
+      <section className="space-y-2">
+        <SectionTitle>Updates</SectionTitle>
+        <div className={cardClass}>
+          <div className="px-3.5 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 text-xs">
+              <p className="font-semibold">texō v{CURRENT_VERSION}</p>
+              <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4]">{updateText}</p>
+            </div>
+            <button
+              type="button"
+              disabled={isCheckingUpdates}
+              onClick={() => {
+                triggerHaptic();
+                if (hasUpdate) onOpenUpdate();
+                else onCheckUpdates();
+              }}
+              className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-50"
+            >
+              {!hasUpdate && <RefreshCw size={12} className={isCheckingUpdates ? 'animate-spin' : ''} />}
+              {hasUpdate ? 'Update' : 'Check'}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Account */}
+      <section className="space-y-2">
+        <SectionTitle>Account</SectionTitle>
+
+        {errorMsg && (
+          <div className="flex items-start space-x-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg text-xs text-red-600 dark:text-red-400">
+            <AlertCircle size={15} className="shrink-0 mt-0.5" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+        {successMsg && (
+          <div className="flex items-start space-x-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-lg text-xs text-emerald-700 dark:text-emerald-400">
+            <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {!user ? (
+          <div className={cardClass}>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic();
+                onClose();
+                openAuthModal();
+              }}
+              className={row}
+            >
+              <span className="flex items-center gap-2.5">
+                <LogIn size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                Sign in to sync your notes
+              </span>
+              <ChevronRight size={15} className="text-neutral-400" />
+            </button>
+          </div>
+        ) : (
+          <div className={cardClass}>
+            <p className="px-3.5 py-2.5 text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] truncate">{user.email}</p>
+
+            <div>
+              <button
+                type="button"
+                aria-expanded={isChangingPassword}
+                onClick={() => {
+                  setIsChangingPassword((prev) => !prev);
+                  setErrorMsg(null);
+                  setSuccessMsg(null);
+                }}
+                className={row}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Key size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+                  Change password
+                </span>
+                <ChevronDown
+                  size={15}
+                  className={`text-neutral-400 transition-transform ${isChangingPassword ? 'rotate-180' : ''}`}
+                />
+              </button>
+              {isChangingPassword && (
+                <form onSubmit={handleChangePassword} className="px-3.5 pb-3.5 pt-1 space-y-2.5">
+                  <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
+                    Update texō on your other devices first. You may need to sign in there again with the new password.
+                  </p>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    aria-label="New password"
+                    placeholder="New password (min 6 characters)"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className={input}
+                  />
+                  <input
+                    type="password"
+                    required
+                    autoComplete="new-password"
+                    aria-label="Confirm new password"
+                    placeholder="Confirm new password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    className={input}
+                  />
+                  <button
+                    type="submit"
+                    disabled={isBusy}
+                    className="w-full py-2 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center"
+                  >
+                    {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Update password'}
+                  </button>
+                </form>
+              )}
+            </div>
+
+            {!isConfirmingDelete ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsConfirmingDelete(true);
+                  setErrorMsg(null);
+                }}
+                className={`${row} text-red-600 dark:text-red-400`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Trash2 size={15} />
+                  Delete account
+                </span>
+              </button>
+            ) : (
+              <div className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
+                <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
+                <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
+                  This will permanently delete all your encrypted notes and folders from the cloud server and sign
+                  you out. Notes already on this device stay here. This action cannot be undone.
+                </p>
+                <div className="flex items-center space-x-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleDeleteAccount}
+                    className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
+                  >
+                    {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Yes, delete account'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => setIsConfirmingDelete(false)}
+                    className="px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  );
+
+  if (isPage) {
+    return (
+      <section className="w-full h-full flex flex-col bg-[#F6EFE4] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3]">
+        <MobilePageHeader title="Settings" />
+        <div className="flex-1 overflow-y-auto px-4 pt-1 pb-6 space-y-6">{sections}</div>
+      </section>
+    );
+  }
+
   const modalContent = (
     <div
       className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150 [app-region:no-drag]"
@@ -165,196 +439,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-5 overflow-y-auto">
-          {/* Customization (Android and Mac: widgets) */}
-          {hasWidgets() && (
-            <section className="space-y-2">
-              <SectionTitle>Customization</SectionTitle>
-              <div className={cardClass}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic();
-                    onOpenWidgetSettings();
-                  }}
-                  className={rowClass}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <SlidersHorizontal size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
-                    Widgets
-                  </span>
-                  <ChevronRight size={15} className="text-neutral-400" />
-                </button>
-              </div>
-            </section>
-          )}
-
-          {/* Updates */}
-          <section className="space-y-2">
-            <SectionTitle>Updates</SectionTitle>
-            <div className={cardClass}>
-              <div className="px-3.5 py-3 flex items-center justify-between gap-3">
-                <div className="min-w-0 text-xs">
-                  <p className="font-semibold">texō v{CURRENT_VERSION}</p>
-                  <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4]">{updateText}</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={isCheckingUpdates}
-                  onClick={() => {
-                    triggerHaptic();
-                    if (hasUpdate) onOpenUpdate();
-                    else onCheckUpdates();
-                  }}
-                  className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-50"
-                >
-                  {!hasUpdate && <RefreshCw size={12} className={isCheckingUpdates ? 'animate-spin' : ''} />}
-                  {hasUpdate ? 'Update' : 'Check'}
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* Account */}
-          <section className="space-y-2">
-            <SectionTitle>Account</SectionTitle>
-
-            {errorMsg && (
-              <div className="flex items-start space-x-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg text-xs text-red-600 dark:text-red-400">
-                <AlertCircle size={15} className="shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-            {successMsg && (
-              <div className="flex items-start space-x-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-lg text-xs text-emerald-700 dark:text-emerald-400">
-                <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
-                <span>{successMsg}</span>
-              </div>
-            )}
-
-            {!user ? (
-              <div className={cardClass}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerHaptic();
-                    onClose();
-                    openAuthModal();
-                  }}
-                  className={rowClass}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <LogIn size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
-                    Sign in to sync your notes
-                  </span>
-                  <ChevronRight size={15} className="text-neutral-400" />
-                </button>
-              </div>
-            ) : (
-              <div className={cardClass}>
-                <p className="px-3.5 py-2.5 text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] truncate">{user.email}</p>
-
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={isChangingPassword}
-                    onClick={() => {
-                      setIsChangingPassword((prev) => !prev);
-                      setErrorMsg(null);
-                      setSuccessMsg(null);
-                    }}
-                    className={rowClass}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Key size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
-                      Change password
-                    </span>
-                    <ChevronDown
-                      size={15}
-                      className={`text-neutral-400 transition-transform ${isChangingPassword ? 'rotate-180' : ''}`}
-                    />
-                  </button>
-                  {isChangingPassword && (
-                    <form onSubmit={handleChangePassword} className="px-3.5 pb-3.5 pt-1 space-y-2.5">
-                      <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
-                        Update texō on your other devices first. You may need to sign in there again with the new password.
-                      </p>
-                      <input
-                        type="password"
-                        required
-                        autoComplete="new-password"
-                        aria-label="New password"
-                        placeholder="New password (min 6 characters)"
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className={inputClass}
-                      />
-                      <input
-                        type="password"
-                        required
-                        autoComplete="new-password"
-                        aria-label="Confirm new password"
-                        placeholder="Confirm new password"
-                        value={confirmNewPassword}
-                        onChange={(e) => setConfirmNewPassword(e.target.value)}
-                        className={inputClass}
-                      />
-                      <button
-                        type="submit"
-                        disabled={isBusy}
-                        className="w-full py-2 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center"
-                      >
-                        {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Update password'}
-                      </button>
-                    </form>
-                  )}
-                </div>
-
-                {!isConfirmingDelete ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsConfirmingDelete(true);
-                      setErrorMsg(null);
-                    }}
-                    className={`${rowClass} text-red-600 dark:text-red-400`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <Trash2 size={15} />
-                      Delete account
-                    </span>
-                  </button>
-                ) : (
-                  <div className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
-                    <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
-                    <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
-                      This will permanently delete all your encrypted notes and folders from the cloud server and sign
-                      you out. Notes already on this device stay here. This action cannot be undone.
-                    </p>
-                    <div className="flex items-center space-x-2 pt-1">
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={handleDeleteAccount}
-                        className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
-                      >
-                        {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Yes, delete account'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isBusy}
-                        onClick={() => setIsConfirmingDelete(false)}
-                        className="px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
+        <div className="p-4 space-y-5 overflow-y-auto">{sections}</div>
       </div>
     </div>
   );

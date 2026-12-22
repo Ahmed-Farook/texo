@@ -350,7 +350,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
             enterSelectionMode(note.id);
           }
         }}
-        className={`group relative px-3 py-3 md:py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
+        className={`group relative px-2 md:px-3 py-3 md:py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
           isSelectionMode
             ? isChecked
               ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-xs text-neutral-900 dark:text-[#E8EEF3]'
@@ -387,7 +387,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
               />
             )}
             <h4
-              className={`font-semibold text-xs truncate ${
+              className={`font-semibold text-[15px] leading-snug md:text-xs truncate ${
                 !isSelectionMode && isSelected ? 'text-white' : 'text-[#1C2B36] dark:text-[#E8EEF3]'
               }`}
             >
@@ -452,7 +452,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
           </div>
         </div>
 
-        <div className="flex items-baseline space-x-1.5 text-[11px] overflow-hidden">
+        <div className="flex items-baseline space-x-1.5 text-[13px] md:text-[11px] overflow-hidden">
           <span
             className={`shrink-0 font-normal ${
               !isSelectionMode && isSelected

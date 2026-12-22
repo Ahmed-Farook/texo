@@ -7,14 +7,19 @@ import { NotesList } from './NotesList/NotesList';
 import { Editor } from './Editor/Editor';
 import { useNotes } from '../store/NotesContext';
 import { useAuth } from '../store/AuthContext';
-import { Plus, Sparkles, FileText } from 'lucide-react';
-import { triggerHaptic } from '../utils/haptics';
+import { Sparkles, FileText } from 'lucide-react';
 import { useAppUpdater } from '../hooks/useAppUpdater';
 import { UpdateBanner } from './Updates/UpdateBanner';
 import { UpdateModal } from './Updates/UpdateModal';
 import { SettingsModal } from './Settings/SettingsModal';
 import { WidgetSettingsModal } from './Widget/WidgetSettingsModal';
 import { ConfirmDeleteModal } from './common/ConfirmDeleteModal';
+import { MobileNav, MobileTab, NewItemKind } from './Mobile/MobileNav';
+import { MobileFolders } from './Mobile/MobileFolders';
+import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
+
+// Matches Tailwind's md breakpoint, where the desktop layout starts
+const isDesktopWidth = () => window.matchMedia('(min-width: 768px)').matches;
 
 export const Layout: React.FC = () => {
   const {
@@ -23,8 +28,6 @@ export const Layout: React.FC = () => {
     setActiveNoteId,
     mobileView,
     setMobileView,
-    isFolderPickerOpen,
-    setIsFolderPickerOpen,
     searchQuery,
     setSearchQuery,
     selectedFolderId,
@@ -48,6 +51,20 @@ export const Layout: React.FC = () => {
   const [settingsView, setSettingsView] = useState<null | 'main' | 'widgets'>(null);
   const settingsViewRef = useRef(settingsView);
   settingsViewRef.current = settingsView;
+  // Widget settings open from the settings window on a computer, and from the Settings page on a phone
+  const stepBackInSettings = () =>
+    setSettingsView(settingsViewRef.current === 'widgets' && isDesktopWidth() ? 'main' : null);
+
+  // Phone: which page the bottom bar shows. Notes and Checklists are both the list, filtered.
+  const [mobilePage, setMobilePage] = useState<'list' | 'folders' | 'settings'>('list');
+  const mobilePageRef = useRef(mobilePage);
+  mobilePageRef.current = mobilePage;
+  const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
+  const isCreateMenuOpenRef = useRef(isCreateMenuOpen);
+  isCreateMenuOpenRef.current = isCreateMenuOpen;
+  const [startDrawing, setStartDrawing] = useState(false);
+  const foldersBackRef = useRef<(() => boolean) | null>(null);
+  const isKeyboardOpen = useKeyboardOpen();
   const [isNoteMenuOpen, setIsNoteMenuOpen] = useState(false);
   const isNoteMenuOpenRef = useRef(isNoteMenuOpen);
   isNoteMenuOpenRef.current = isNoteMenuOpen;
@@ -105,9 +122,6 @@ export const Layout: React.FC = () => {
   // State refs for hardware back button handler
   const mobileViewRef = useRef(mobileView);
   mobileViewRef.current = mobileView;
-
-  const isFolderPickerOpenRef = useRef(isFolderPickerOpen);
-  isFolderPickerOpenRef.current = isFolderPickerOpen;
 
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;
@@ -173,7 +187,7 @@ export const Layout: React.FC = () => {
 
         // 1b. Step back through settings
         if (settingsViewRef.current) {
-          setSettingsView(settingsViewRef.current === 'widgets' ? 'main' : null);
+          stepBackInSettings();
           return;
         }
 
@@ -183,9 +197,9 @@ export const Layout: React.FC = () => {
           return;
         }
 
-        // 3. Close mobile folder bottom sheet if open
-        if (isFolderPickerOpenRef.current) {
-          setIsFolderPickerOpen(false);
+        // 3. Close the + menu if open
+        if (isCreateMenuOpenRef.current) {
+          setIsCreateMenuOpen(false);
           return;
         }
 
@@ -196,13 +210,25 @@ export const Layout: React.FC = () => {
           return;
         }
 
+        // 4b. From Folders or Settings, go back to the notes
+        if (mobilePageRef.current !== 'list') {
+          if (mobilePageRef.current === 'folders' && foldersBackRef.current?.()) return;
+          if (selectedFolderIdRef.current === 'trash') setSelectedFolderId('default');
+          setMobilePage('list');
+          return;
+        }
+
         // 5. If search query is active, clear it
         if (searchQueryRef.current && searchQueryRef.current.trim().length > 0) {
           setSearchQuery('');
           return;
         }
 
-        // 6. If in custom folder or trash, navigate back to main Notes section
+        // 6. Recently Deleted opens from Folders; other folders go back to the main Notes section
+        if (selectedFolderIdRef.current === 'trash') {
+          setMobilePage('folders');
+          return;
+        }
         if (selectedFolderIdRef.current !== 'default') {
           setSelectedFolderId('default');
           return;
@@ -220,7 +246,7 @@ export const Layout: React.FC = () => {
         listenerHandle.remove();
       }
     };
-  }, [updater, closeAuthModal, setIsFolderPickerOpen, setMobileView, setSearchQuery, setSelectedFolderId]);
+  }, [updater, closeAuthModal, setMobileView, setSearchQuery, setSelectedFolderId]);
 
   // Global Keyboard Shortcuts (Cmd/Ctrl + N for new note, Esc to close/deselect note)
   useEffect(() => {
@@ -254,11 +280,11 @@ export const Layout: React.FC = () => {
         }
         if (isAuthModalOpenRef.current) return;
         if (settingsViewRef.current) {
-          setSettingsView(settingsViewRef.current === 'widgets' ? 'main' : null);
+          stepBackInSettings();
           return;
         }
-        if (isFolderPickerOpenRef.current) {
-          setIsFolderPickerOpen(false);
+        if (isCreateMenuOpenRef.current) {
+          setIsCreateMenuOpen(false);
           return;
         }
         if (isSelectionMode) {
@@ -280,7 +306,56 @@ export const Layout: React.FC = () => {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [createNote, setActiveNoteId, isSelectionMode, exitSelectionMode, setIsFolderPickerOpen, setSearchQuery]);
+  }, [createNote, setActiveNoteId, isSelectionMode, exitSelectionMode, setSearchQuery]);
+
+  // However a note was opened (+, a widget, a shared link), leaving it shows the list it's in
+  useEffect(() => {
+    if (mobileView === 'editor') {
+      setMobilePage('list');
+      setIsCreateMenuOpen(false);
+    } else {
+      setStartDrawing(false);
+    }
+  }, [mobileView]);
+
+  const settingsProps = {
+    onOpenWidgetSettings: () => setSettingsView('widgets'),
+    updateInfo: updater.updateInfo,
+    isCheckingUpdates: updater.isChecking,
+    updateError: updater.error,
+    onCheckUpdates: () => updater.checkAgain(),
+    onOpenUpdate: () => {
+      setSettingsView(null);
+      updater.openModal();
+    },
+  };
+
+  const activeTab: MobileTab =
+    mobilePage === 'settings'
+      ? 'settings'
+      : mobilePage === 'folders' || selectedFolderId === 'trash'
+      ? 'folders'
+      : selectedFolderId === 'checklists'
+      ? 'checklists'
+      : 'notes';
+
+  const handleSelectTab = (tab: MobileTab) => {
+    setSearchQuery('');
+    if (tab === 'folders' || tab === 'settings') {
+      setMobilePage(tab);
+      return;
+    }
+    setSelectedFolderId(tab === 'checklists' ? 'checklists' : 'default');
+    setMobilePage('list');
+  };
+
+  // A note goes in the folder that's open, or in Notes when none is
+  const createFromBar = (kind: NewItemKind) => {
+    const isInFolder = activeTab === 'notes';
+    setSearchQuery('');
+    setStartDrawing(kind === 'drawing');
+    createNote(kind === 'checklist' ? 'checklists' : isInFolder ? undefined : 'default');
+  };
 
   const handleToggleChecklist = () => {
     if (checklistActionRef.current) {
@@ -325,6 +400,11 @@ export const Layout: React.FC = () => {
         onNoteMenuOpenChange={setIsNoteMenuOpen}
         hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
       />
+
+      {/* The phone's list screens have no top bar: keep them clear of the status bar */}
+      {mobileView === 'list' && (
+        <div className="md:hidden shrink-0 h-[env(safe-area-inset-top,0px)] bg-[#F6EFE4] dark:bg-[#16202A]" />
+      )}
 
       {/* Software Update Notification Banner */}
       {updater.isBannerVisible && updater.updateInfo && (
@@ -377,29 +457,44 @@ export const Layout: React.FC = () => {
         <div className="flex md:hidden flex-1 overflow-hidden relative">
           {mobileView === 'list' ? (
             <div className="w-full h-full flex flex-col relative">
-              <NotesList
-                onCheckUpdates={updater.openModal}
-                hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
-                updateInfo={updater.updateInfo}
-              />
-              {/* Android & Mobile Floating Action Button (FAB) - safely elevated above bottom address bar & safe areas */}
-              {!isSelectionMode && selectedFolderId !== 'trash' && !isFolderPickerOpen && (
-                <button
-                  onClick={() => {
-                    triggerHaptic();
-                    createNote();
-                  }}
-                  className="absolute right-5 bottom-[calc(1.75rem+env(safe-area-inset-bottom,0px))] md:bottom-6 w-14 h-14 rounded-full bg-apple-yellow dark:bg-[#345A7D] text-white shadow-xl flex items-center justify-center active:scale-90 transition-transform z-30 touch-manipulation"
-                  title="New Note"
-                  aria-label="New Note"
-                >
-                  <Plus size={28} />
-                </button>
+              <div className="flex-1 min-h-0">
+                {mobilePage === 'folders' ? (
+                  <MobileFolders
+                    backRef={foldersBackRef}
+                    onOpenFolder={(id) => {
+                      setSelectedFolderId(id);
+                      setMobilePage('list');
+                    }}
+                  />
+                ) : mobilePage === 'settings' ? (
+                  <SettingsModal isPage isOpen onClose={() => {}} {...settingsProps} />
+                ) : (
+                  <NotesList
+                    isMobile
+                    onBackToFolders={() => setMobilePage('folders')}
+                    onCheckUpdates={updater.openModal}
+                    hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+                    updateInfo={updater.updateInfo}
+                  />
+                )}
+              </div>
+              {/* Selecting notes swaps the bar for its own actions; the keyboard needs the room */}
+              {!isSelectionMode && !isKeyboardOpen && (
+                <MobileNav
+                  active={activeTab}
+                  hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+                  isMenuOpen={isCreateMenuOpen}
+                  onMenuOpenChange={setIsCreateMenuOpen}
+                  onSelect={handleSelectTab}
+                  onCreate={() => createFromBar(activeTab === 'checklists' ? 'checklist' : 'note')}
+                  onCreateKind={createFromBar}
+                />
               )}
             </div>
           ) : (
             <div className="w-full h-full flex flex-col">
               <Editor
+                startDrawing={startDrawing}
                 showToolbar={showFormatToolbar}
                 onRegisterToggleChecklist={(fn) => {
                   checklistActionRef.current = fn;
@@ -414,17 +509,9 @@ export const Layout: React.FC = () => {
       <SettingsModal
         isOpen={settingsView === 'main'}
         onClose={() => setSettingsView(null)}
-        onOpenWidgetSettings={() => setSettingsView('widgets')}
-        updateInfo={updater.updateInfo}
-        isCheckingUpdates={updater.isChecking}
-        updateError={updater.error}
-        onCheckUpdates={() => updater.checkAgain()}
-        onOpenUpdate={() => {
-          setSettingsView(null);
-          updater.openModal();
-        }}
+        {...settingsProps}
       />
-      <WidgetSettingsModal isOpen={settingsView === 'widgets'} onClose={() => setSettingsView('main')} />
+      <WidgetSettingsModal isOpen={settingsView === 'widgets'} onClose={stepBackInSettings} />
 
       {/* Software Update Modal */}
       <UpdateModal

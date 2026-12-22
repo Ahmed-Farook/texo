@@ -587,9 +587,11 @@ const SearchHighlightExtension = Extension.create({
 interface EditorProps {
   showToolbar: boolean;
   onRegisterToggleChecklist: (fn: () => void) => void;
+  /** Open with the pen selected (a new drawing) */
+  startDrawing?: boolean;
 }
 
-export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChecklist }) => {
+export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChecklist, startDrawing = false }) => {
   const {
     activeNote,
     createNote,
@@ -700,7 +702,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   };
 
   // Samsung Notes Seamless In-Note Stylus Drawing State with Independent Persistent Sizes/Colors
-  const [isPenMode, setIsPenMode] = useState(false);
+  const [isPenMode, setIsPenMode] = useState(startDrawing);
   const [activeDrawingTool, setActiveDrawingTool] = useState<DrawingToolType>('pen');
 
   // Checklist files strictly disable pen and drawing mode

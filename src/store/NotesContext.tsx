@@ -119,7 +119,6 @@ interface NotesContextType {
   pinnedNotes: Note[];
   unpinnedNotes: Note[];
   currentFolder: Folder | undefined;
-  isFolderPickerOpen: boolean;
 
   // Multi-selection state & actions
   isSelectionMode: boolean;
@@ -146,7 +145,6 @@ interface NotesContextType {
   setSearchQuery: (query: string) => void;
   setViewMode: (mode: ViewMode) => void;
   setMobileView: (view: 'list' | 'editor') => void;
-  setIsFolderPickerOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   toggleTheme: () => void;
 
@@ -244,7 +242,6 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return true;
   });
   const [mobileView, setMobileViewState] = useState<'list' | 'editor'>('list');
-  const [isFolderPickerOpen, setIsFolderPickerOpen] = useState<boolean>(false);
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [unlockedNoteIds, setUnlockedNoteIds] = useState<Set<string>>(new Set());
@@ -2064,8 +2061,6 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         pinnedNotes,
         unpinnedNotes,
         currentFolder,
-        isFolderPickerOpen,
-        setIsFolderPickerOpen,
         isSelectionMode,
         selectedNoteIds,
         enterSelectionMode,

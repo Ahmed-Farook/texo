@@ -11,8 +11,6 @@ import {
   ChevronLeft,
   Settings,
   Cloud,
-  Folder,
-  ChevronDown,
   Lock,
   LockKeyholeOpen,
   KeyRound,
@@ -58,9 +56,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
     mobileView,
     setMobileView,
     setActiveNoteId,
-    currentFolder,
     selectedFolderId,
-    setIsFolderPickerOpen,
     unlockedNoteIds,
     lockNoteWithPassword,
     unlockNote,
@@ -138,7 +134,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   };
 
   return (
-    <header className="min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40">
+    <header className={`${inMobileNote ? '' : 'max-md:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
       {/* Left controls: Traffic light clearance on Mac + navigation */}
       <div className="flex items-center gap-1.5 [app-region:no-drag]">
         {/* Dedicated clearance spacer strictly for macOS window traffic lights */}
@@ -161,20 +157,6 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           >
             <ChevronLeft size={18} />
             <span>Notes</span>
-          </button>
-        )}
-
-        {/* Mobile Folder Selector Pill (when in list view on phone) */}
-        {mobileView === 'list' && (
-          <button
-            onClick={() => {
-              setIsFolderPickerOpen(true);
-            }}
-            className="md:hidden flex items-center space-x-1.5 text-xs font-semibold text-[#1C2B36] dark:text-[#E8EEF3] bg-[#E5DCCB]/80 dark:bg-[#1C2733] hover:bg-[#E5DCCB] dark:hover:bg-[#223344] px-2.5 py-1 rounded-full transition-all active:scale-95 border border-[#DFD3C0] dark:border-[#263747] shadow-xs"
-          >
-            <Folder size={13} className="text-[#395060] dark:text-[#7EAAD0]" />
-            <span className="truncate max-w-[130px]">{currentFolder?.name || 'Notes'}</span>
-            <ChevronDown size={12} className="text-[#8A9BA8] dark:text-[#6E8092]" />
           </button>
         )}
 
