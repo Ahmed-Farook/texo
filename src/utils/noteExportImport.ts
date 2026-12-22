@@ -216,8 +216,8 @@ function parseStructuredLinesToTipTapHtml(
  */
 export function htmlToPlainText(html: string): string {
   if (!html) return '';
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  // DOMParser never runs scripts or event handlers found in the note
+  const container = new DOMParser().parseFromString(html, 'text/html').body;
 
   const walk = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -298,8 +298,8 @@ export function htmlToPlainText(html: string): string {
  */
 export function htmlToMarkdown(html: string): string {
   if (!html) return '';
-  const container = document.createElement('div');
-  container.innerHTML = html;
+  // DOMParser never runs scripts or event handlers found in the note
+  const container = new DOMParser().parseFromString(html, 'text/html').body;
 
   const walk = (node: Node): string => {
     if (node.nodeType === Node.TEXT_NODE) {

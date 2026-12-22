@@ -1,3 +1,5 @@
+-- OUTDATED: always run private_share_links_migration.sql after this one. On its own, this lets anyone
+-- list every shared note.
 -- Migration: Create Shared Notes Table for short shareable slugs (texo-notes.vercel.app/s/<slug>)
 -- Run this in your Supabase Dashboard: SQL Editor -> New Query -> Run
 

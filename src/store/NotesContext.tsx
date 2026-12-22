@@ -1331,8 +1331,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       let plainSnippet = '';
       if (typeof document !== 'undefined') {
         try {
-          const tmp = document.createElement('div');
-          tmp.innerHTML = sharedData.content || '';
+          // Parsed without running anything in it: the link can come from anyone
+          const tmp = new DOMParser().parseFromString(sharedData.content || '', 'text/html').body;
           plainSnippet = (tmp.textContent || tmp.innerText || '').trim().substring(0, 150);
         } catch (_) {}
       }

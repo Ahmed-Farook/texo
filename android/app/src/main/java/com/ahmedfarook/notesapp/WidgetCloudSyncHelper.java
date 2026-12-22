@@ -50,7 +50,6 @@ public final class WidgetCloudSyncHelper {
     public static final String KEY_CLOUD_USER_ID = "cloud_user_id";
     public static final String KEY_CLOUD_E2EE_KEY = "cloud_e2ee_key_b64";
     public static final String KEY_CLOUD_DIRTY_NOTES = "cloud_dirty_note_ids";
-    public static final String KEY_CLOUD_SESSION_REFRESHED = "cloud_session_refreshed";
     public static final String KEY_CLOUD_LAST_PULL_AT = "cloud_last_pull_at";
     public static final String KEY_CLOUD_CLOCK_OFFSET = "cloud_clock_offset_ms";
 
@@ -79,6 +78,10 @@ public final class WidgetCloudSyncHelper {
     private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final Object DIRTY_LOCK = new Object();
+    /** One login refresh at a time: the app and the widget share a refresh token that works only once. */
+    private static final Object REFRESH_LOCK = new Object();
+    /** Guards the saved login itself. Never held during network calls. */
+    private static final Object LOGIN_LOCK = new Object();
 
     private WidgetCloudSyncHelper() {}
 
@@ -93,30 +96,39 @@ public final class WidgetCloudSyncHelper {
             String e2eeKeyBase64
     ) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        SharedPreferences.Editor editor = prefs.edit()
-            .putString(KEY_CLOUD_URL, supabaseUrl != null ? supabaseUrl : "")
-            .putString(KEY_CLOUD_ANON_KEY, supabaseAnonKey != null ? supabaseAnonKey : "")
-            .putLong(KEY_CLOUD_EXPIRES_AT, expiresAt)
-            .putString(KEY_CLOUD_USER_ID, userId != null ? userId : "")
-            .putBoolean(KEY_CLOUD_SESSION_REFRESHED, false);
-        // Secrets are stored encrypted with a hardware-backed Android Keystore key
-        SecureStore.put(editor, KEY_CLOUD_ACCESS_TOKEN, accessToken);
-        SecureStore.put(editor, KEY_CLOUD_REFRESH_TOKEN, refreshToken);
-        SecureStore.put(editor, KEY_CLOUD_E2EE_KEY, e2eeKeyBase64);
-        editor.apply();
+        String user = userId != null ? userId : "";
+        synchronized (LOGIN_LOCK) {
+            // The widget may have renewed the login since the app last looked: keep the newer one
+            boolean savedIsNewer = user.equals(prefs.getString(KEY_CLOUD_USER_ID, ""))
+                    && prefs.getLong(KEY_CLOUD_EXPIRES_AT, 0L) > expiresAt
+                    && !SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN).isEmpty();
+            SharedPreferences.Editor editor = prefs.edit()
+                .putString(KEY_CLOUD_URL, supabaseUrl != null ? supabaseUrl : "")
+                .putString(KEY_CLOUD_ANON_KEY, supabaseAnonKey != null ? supabaseAnonKey : "")
+                .putString(KEY_CLOUD_USER_ID, user);
+            // Secrets are stored encrypted with a hardware-backed Android Keystore key
+            SecureStore.put(editor, KEY_CLOUD_E2EE_KEY, e2eeKeyBase64);
+            if (!savedIsNewer) {
+                editor.putLong(KEY_CLOUD_EXPIRES_AT, expiresAt);
+                SecureStore.put(editor, KEY_CLOUD_ACCESS_TOKEN, accessToken);
+                SecureStore.put(editor, KEY_CLOUD_REFRESH_TOKEN, refreshToken);
+            }
+            editor.commit();
+        }
     }
 
     public static void clearCloudCredentials(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-        prefs.edit()
-            .remove(KEY_CLOUD_ACCESS_TOKEN)
-            .remove(KEY_CLOUD_REFRESH_TOKEN)
-            .remove(KEY_CLOUD_EXPIRES_AT)
-            .remove(KEY_CLOUD_USER_ID)
-            .remove(KEY_CLOUD_E2EE_KEY)
-            .remove(KEY_CLOUD_DIRTY_NOTES)
-            .remove(KEY_CLOUD_SESSION_REFRESHED)
-            .apply();
+        synchronized (LOGIN_LOCK) {
+            prefs.edit()
+                .remove(KEY_CLOUD_ACCESS_TOKEN)
+                .remove(KEY_CLOUD_REFRESH_TOKEN)
+                .remove(KEY_CLOUD_EXPIRES_AT)
+                .remove(KEY_CLOUD_USER_ID)
+                .remove(KEY_CLOUD_E2EE_KEY)
+                .remove(KEY_CLOUD_DIRTY_NOTES)
+                .commit();
+        }
     }
 
     interface SyncCallback {
@@ -190,7 +202,6 @@ public final class WidgetCloudSyncHelper {
         final String userId;
         final String e2eeKeyB64;
         String accessToken;
-        String refreshToken;
 
         Cloud(SharedPreferences prefs) {
             this.prefs = prefs;
@@ -200,7 +211,6 @@ public final class WidgetCloudSyncHelper {
             this.userId = prefs.getString(KEY_CLOUD_USER_ID, "");
             this.e2eeKeyB64 = SecureStore.get(prefs, KEY_CLOUD_E2EE_KEY);
             this.accessToken = SecureStore.get(prefs, KEY_CLOUD_ACCESS_TOKEN);
-            this.refreshToken = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
         }
 
         boolean isConfigured() {
@@ -214,13 +224,22 @@ public final class WidgetCloudSyncHelper {
         }
 
         boolean refresh() {
-            if (refreshToken.isEmpty()) return false;
-            String refreshed = refreshAuthToken(prefs, url, anonKey, refreshToken);
-            if (refreshed == null || refreshed.isEmpty()) return false;
-            accessToken = refreshed;
-            String stored = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
-            if (!stored.isEmpty()) refreshToken = stored;
-            return true;
+            synchronized (REFRESH_LOCK) {
+                String savedAccess = SecureStore.get(prefs, KEY_CLOUD_ACCESS_TOKEN);
+                String savedRefresh = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
+                if (savedAccess.isEmpty() || savedRefresh.isEmpty()
+                        || !userId.equals(prefs.getString(KEY_CLOUD_USER_ID, ""))) {
+                    return false; // Signed out, or another account signed in, meanwhile
+                }
+                if (savedAccess.equals(accessToken)) {
+                    if (refreshLogin(prefs, url, anonKey, savedRefresh, savedRefresh).status != 200) return false;
+                    savedAccess = SecureStore.get(prefs, KEY_CLOUD_ACCESS_TOKEN);
+                    if (savedAccess.isEmpty()) return false;
+                }
+                // else: the app already renewed it
+                accessToken = savedAccess;
+                return true;
+            }
         }
 
         /** GET a PostgREST path; returns the body, or null on failure. Retries once after a token refresh. */
@@ -777,7 +796,66 @@ public final class WidgetCloudSyncHelper {
         }
     }
 
-    private static String refreshAuthToken(SharedPreferences prefs, String supabaseUrl, String anonKey, String refreshToken) {
+    /** Result of a login refresh. `status` is 0 when the server couldn't be reached. */
+    static final class LoginRefresh {
+        final int status;
+        final String body;
+
+        LoginRefresh(int status, String body) {
+            this.status = status;
+            this.body = body;
+        }
+    }
+
+    /**
+     * Renews the login for the app, or hands it the newer one the widget already got.
+     * Returns null if there's no saved login for this account.
+     */
+    static LoginRefresh refreshLoginForApp(Context context, String appRefreshToken, long appExpiresAt, String userId) {
+        SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
+        synchronized (REFRESH_LOCK) {
+            String url;
+            String anonKey;
+            String access;
+            String refresh;
+            long expiresAt;
+            synchronized (LOGIN_LOCK) {
+                url = prefs.getString(KEY_CLOUD_URL, "");
+                anonKey = prefs.getString(KEY_CLOUD_ANON_KEY, "");
+                access = SecureStore.get(prefs, KEY_CLOUD_ACCESS_TOKEN);
+                refresh = SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN);
+                expiresAt = prefs.getLong(KEY_CLOUD_EXPIRES_AT, 0L);
+                if (url.isEmpty() || refresh.isEmpty() || access.isEmpty() || userId == null || userId.isEmpty()
+                        || !userId.equals(prefs.getString(KEY_CLOUD_USER_ID, ""))) {
+                    return null;
+                }
+            }
+            String token = refresh;
+            if (!refresh.equals(appRefreshToken)) {
+                if (appExpiresAt > expiresAt) {
+                    token = appRefreshToken; // The app's login is the newer one
+                } else {
+                    long secondsLeft = expiresAt - System.currentTimeMillis() / 1000L;
+                    if (secondsLeft > 120) {
+                        try {
+                            JSONObject saved = new JSONObject();
+                            saved.put("access_token", access);
+                            saved.put("refresh_token", refresh);
+                            saved.put("token_type", "bearer");
+                            saved.put("expires_in", secondsLeft);
+                            saved.put("expires_at", expiresAt);
+                            return new LoginRefresh(200, saved.toString());
+                        } catch (Exception ignored) {}
+                    }
+                }
+            }
+            return refreshLogin(prefs, url, anonKey, token, refresh);
+        }
+    }
+
+    /** Call with REFRESH_LOCK held. Saves the new login unless `savedToken` was replaced or removed meanwhile. */
+    private static LoginRefresh refreshLogin(
+            SharedPreferences prefs, String supabaseUrl, String anonKey, String refreshToken, String savedToken) {
         HttpURLConnection conn = null;
         try {
             String baseUrl = supabaseUrl.endsWith("/") ? supabaseUrl.substring(0, supabaseUrl.length() - 1) : supabaseUrl;
@@ -798,30 +876,30 @@ public final class WidgetCloudSyncHelper {
             }
 
             int code = conn.getResponseCode();
-            if (code >= 200 && code < 300) {
-                String resp = readStream(conn.getInputStream());
-                JSONObject json = new JSONObject(resp);
-                String newAccess = json.optString("access_token", "");
-                String newRefresh = json.optString("refresh_token", refreshToken);
-                long expiresIn = json.optLong("expires_in", 3600L);
-                long expiresAt = json.optLong("expires_at", (System.currentTimeMillis() / 1000L) + expiresIn);
-                if (!newAccess.isEmpty()) {
-                    SharedPreferences.Editor tokenEditor = prefs.edit();
-                    SecureStore.put(tokenEditor, KEY_CLOUD_ACCESS_TOKEN, newAccess);
-                    SecureStore.put(tokenEditor, KEY_CLOUD_REFRESH_TOKEN, newRefresh);
-                    tokenEditor
-                        .putLong(KEY_CLOUD_EXPIRES_AT, expiresAt)
-                        .putBoolean(KEY_CLOUD_SESSION_REFRESHED, true)
-                        .apply();
-                    return newAccess;
+            if (code < 200 || code >= 300) return new LoginRefresh(code, readStream(conn.getErrorStream()));
+
+            String resp = readStream(conn.getInputStream());
+            JSONObject json = new JSONObject(resp);
+            String newAccess = json.optString("access_token", "");
+            String newRefresh = json.optString("refresh_token", "");
+            if (newAccess.isEmpty() || newRefresh.isEmpty()) return new LoginRefresh(0, "");
+            long expiresIn = json.optLong("expires_in", 3600L);
+            long expiresAt = json.optLong("expires_at", (System.currentTimeMillis() / 1000L) + expiresIn);
+            synchronized (LOGIN_LOCK) {
+                if (savedToken.equals(SecureStore.get(prefs, KEY_CLOUD_REFRESH_TOKEN))) {
+                    SharedPreferences.Editor editor = prefs.edit().putLong(KEY_CLOUD_EXPIRES_AT, expiresAt);
+                    SecureStore.put(editor, KEY_CLOUD_ACCESS_TOKEN, newAccess);
+                    SecureStore.put(editor, KEY_CLOUD_REFRESH_TOKEN, newRefresh);
+                    editor.commit(); // Written before it's used: the old token no longer works
                 }
             }
+            return new LoginRefresh(200, resp);
         } catch (Exception e) {
-            Log.w(TAG, "Failed refreshing Supabase token in widget", e);
+            Log.w(TAG, "Failed refreshing the login", e);
+            return new LoginRefresh(0, "");
         } finally {
             if (conn != null) conn.disconnect();
         }
-        return null;
     }
 
     private static String readStream(InputStream is) throws Exception {

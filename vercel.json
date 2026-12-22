@@ -18,5 +18,16 @@
       "source": "/((?!verified\\.html).*)",
       "destination": "/index.html"
     }
+  ],
+  "headers": [
+    {
+      "source": "/((?!verified\\.html).*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "script-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'"
+        }
+      ]
+    }
   ]
 }

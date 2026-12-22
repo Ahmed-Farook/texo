@@ -290,7 +290,10 @@ export const MathBlock = Node.create<MathBlockOptions>({
                 throwOnError: false,
               });
             } catch (err) {
-              mathContainer.innerHTML = `<span class="text-xs text-red-500 font-mono">${currentLatex}</span>`;
+              const failed = document.createElement('span');
+              failed.className = 'text-xs text-red-500 font-mono';
+              failed.textContent = currentLatex;
+              mathContainer.replaceChildren(failed);
             }
           }
 

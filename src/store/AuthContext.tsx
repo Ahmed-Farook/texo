@@ -8,7 +8,8 @@ import React, {
   ReactNode,
 } from 'react';
 import { User, Session, AuthError } from '@supabase/supabase-js';
-import { supabase } from '../lib/supabase';
+import { supabase, SUPABASE_URL } from '../lib/supabase';
+import { readStoredSession } from '../lib/authFetch';
 import {
   deriveKeyFromPassword,
   exportKeyToString,
@@ -23,7 +24,6 @@ import {
 import {
   syncCloudCredentialsToAndroidWidget,
   clearCloudCredentialsFromAndroidWidget,
-  getRefreshedCloudSessionFromAndroid,
 } from '../utils/widgetSync';
 
 /** The notes key saved with the account, once its password has been changed (see crypto.ts) */
@@ -108,18 +108,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   useEffect(() => {
     let isMounted = true;
 
-    // 1. Check if Android widget background sync rotated the Supabase refresh token while app was asleep
-    const initAuth = async () => {
-      try {
-        const refreshed = await getRefreshedCloudSessionFromAndroid();
-        if (refreshed) {
-          await supabase.auth.setSession({
-            access_token: refreshed.accessToken,
-            refresh_token: refreshed.refreshToken,
-          });
-        }
-      } catch (_) {}
+    // No connection (or a slow one) isn't a sign-out: while the login is still saved on this device,
+    // stay signed in. Supabase keeps retrying and reports the renewed login below.
+    const stayWithSavedLogin = async (): Promise<boolean> => {
+      const saved = readStoredSession(SUPABASE_URL);
+      if (!saved) return false;
+      await loadStoredKey(saved.user);
+      if (isMounted && readStoredSession(SUPABASE_URL)) setUser((prev) => (prev?.id === saved.user.id ? prev : saved.user));
+      return true;
+    };
 
+    // 1. Restore the saved login
+    const initAuth = async () => {
       const sessionPromise = supabase.auth.getSession();
       const timeoutPromise = new Promise<{ data: { session: null }; error: Error }>((resolve) =>
         setTimeout(() => resolve({ data: { session: null }, error: new Error('Session timeout') }), 3000)
@@ -132,8 +132,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             setSession(session);
             await loadStoredKey(session.user);
             setUser(session.user);
+          } else {
+            await stayWithSavedLogin();
           }
-          setIsLoading(false);
+          if (isMounted) setIsLoading(false);
         })
         .catch(() => {
           if (isMounted) setIsLoading(false);
@@ -151,7 +153,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       if (session?.user) {
         await loadStoredKey(session.user);
         setUser(session.user);
-      } else {
+      } else if (!(await stayWithSavedLogin())) {
         setUser(null);
         setEncryptionKey(null);
         setIsKeyUnlocked(false);

@@ -10,7 +10,7 @@ export interface SharedNoteData {
 
 const SLUG_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
 
-export function generateShareSlug(length: number = 7): string {
+export function generateShareSlug(length: number = 12): string {
   let slug = '';
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     const randomBytes = new Uint8Array(length);
@@ -28,7 +28,7 @@ export function generateShareSlug(length: number = 7): string {
 
 /**
  * Creates a short, clean shareable link via Supabase `shared_notes` table.
- * Returns a 35-character URL like `https://texo-notes.vercel.app/s/x7K9pQ`.
+ * Returns a URL like `https://texo-notes.vercel.app/s/x7K9pQm2RtYa`. Only someone with the link can open it.
  * Falls back safely to compressed URL hash if offline or on network error.
  */
 export async function createSupabaseShareLink(note: {
@@ -44,7 +44,7 @@ export async function createSupabaseShareLink(note: {
   }
 
   try {
-    const slug = generateShareSlug(7);
+    const slug = generateShareSlug();
     const cleanTitle = note.title?.trim() || 'Shared Note';
     const cleanContent = note.content || '';
     const cleanStrokes = note.drawingStrokes || null;
@@ -99,11 +99,15 @@ export async function fetchSharedNoteFromSupabase(slug: string): Promise<SharedN
   const cleanSlug = slug.trim();
 
   try {
-    const { data, error } = await supabase
-      .from('shared_notes')
-      .select('title, content, strokes')
-      .eq('slug', cleanSlug)
-      .maybeSingle();
+    let { data, error } = await supabase.rpc('get_shared_note', { p_slug: cleanSlug }).maybeSingle<SharedNoteData>();
+    if (error?.code === 'PGRST202') {
+      // supabase/private_share_links_migration.sql hasn't been run yet
+      ({ data, error } = await supabase
+        .from('shared_notes')
+        .select('title, content, strokes')
+        .eq('slug', cleanSlug)
+        .maybeSingle<SharedNoteData>());
+    }
 
     if (error || !data) {
       console.warn('Shared note lookup failed or not found for slug:', cleanSlug, error);

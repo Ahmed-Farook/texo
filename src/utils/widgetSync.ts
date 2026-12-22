@@ -123,24 +123,6 @@ export async function clearCloudCredentialsFromAndroidWidget(): Promise<void> {
   } catch (_) {}
 }
 
-export async function getRefreshedCloudSessionFromAndroid(): Promise<{
-  accessToken: string;
-  refreshToken: string;
-} | null> {
-  const widgetPlugin = getWidgetPlugin();
-  if (!widgetPlugin?.getRefreshedCloudSession) return null;
-  try {
-    const res = await widgetPlugin.getRefreshedCloudSession();
-    if (res?.refreshed && res.accessToken && res.refreshToken) {
-      return {
-        accessToken: res.accessToken,
-        refreshToken: res.refreshToken,
-      };
-    }
-  } catch (_) {}
-  return null;
-}
-
 export interface WidgetTodoItem {
   id: string;
   text: string;
