@@ -125,6 +125,8 @@ try {
       frame.remove();
       const inactive = await prepareNoteForPdf({ ...note, id: 'inactive-rich-note' });
       const inactiveMetrics = metrics(inactive.prose);
+      const controls = [snapshot, inactive].map(s => s.prose.querySelectorAll('button, .code-block-wrapper svg').length);
+      const codeBlocks = [snapshot, inactive].map(s => s.prose.querySelectorAll('.code-block-wrapper').length);
       const inactiveDifferences = a.flatMap((item, i) => {
         const other = inactiveMetrics[i];
         if (!other) return [{ i, missing: true }];
@@ -132,7 +134,7 @@ try {
       });
       inactive.dispose();
       return {
-        differences, finalDifferences, inactiveDifferences, count: a.length, snapshotCount: b.length, sourceOffset, snapshotOffset,
+        controls, codeBlocks, differences, finalDifferences, inactiveDifferences, count: a.length, snapshotCount: b.length, sourceOffset, snapshotOffset,
         unchanged: source.outerHTML === original,
         spacesPreserved: snapshot.prose.textContent.includes('ordinary spaces'),
         checkboxes: Array.from(snapshot.prose.querySelectorAll('input[type="checkbox"]')).map(el => el.checked),
@@ -145,6 +147,8 @@ try {
     await page.evaluate(() => window.testSnapshot.dispose());
     console.log(mode.name, JSON.stringify({ ...comparison, finalDifferences: comparison.finalDifferences.slice(0, 20), finalDifferenceCount: comparison.finalDifferences.length }));
     assert.equal(comparison.unchanged, true);
+    assert.deepEqual(comparison.codeBlocks, [1, 1]);
+    assert.deepEqual(comparison.controls, [0, 0], 'Buttons must not be printed');
     assert.equal(comparison.spacesPreserved, true);
     assert.deepEqual(comparison.checkboxes, [true, false]);
     assert.equal(comparison.count, comparison.snapshotCount);
@@ -164,6 +168,7 @@ try {
     assert.equal(Buffer.from(pdf.bytes).subarray(0, 5).toString(), '%PDF-');
     const selectable = selectableText(Buffer.from(pdf.bytes));
     assert.ok(selectable.includes('PDF export verification This paragraph'), `The title must be selectable, got: ${selectable.slice(0, 80)}`);
+    assert.ok(!/\bCopy\b/.test(selectable), 'The Copy button must not be in the text');
     assert.equal(selectable.split('PDF export verification').length, 2, 'The title must appear once');
     results.push({ mode: mode.name, elementsCompared: comparison.count, pdfBytes: pdf.size });
 

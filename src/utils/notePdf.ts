@@ -186,6 +186,8 @@ function removeEditorDecorations(root: HTMLElement) {
   });
   // A formula node view has a hover badge which is UI, not part of the note.
   root.querySelectorAll('.katex-math-block > span').forEach(el => el.remove());
+  // Same for a code block's Copy button and the arrow of its language menu. The language itself stays.
+  root.querySelectorAll('.code-block-wrapper button, .code-block-wrapper svg').forEach(el => el.remove());
 }
 
 /** A disposable snapshot. Uses the live note only when its ID matches the export. */
