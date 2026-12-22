@@ -837,10 +837,12 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
   useEffect(() => {
     if (undoTrigger !== undefined && undoTrigger !== prevUndoTrigger.current) {
       prevUndoTrigger.current = undoTrigger;
+      if (isDrawingRef.current || transformDragRef.current) return; // keyboard undo mid-stroke
       if (undoStack.length > 0) {
         const previousSnapshot = undoStack[undoStack.length - 1];
+        const currentStrokes = strokesRef.current; // read now: the ref may have moved on when the updater runs
         setUndoStack((prev) => prev.slice(0, -1));
-        setRedoStack((prev) => [...prev, strokesRef.current]);
+        setRedoStack((prev) => [...prev, currentStrokes]);
         setStrokes(previousSnapshot);
         setSelectedStrokeIds(new Set());
         onStrokesUpdate(JSON.stringify(previousSnapshot));
@@ -853,10 +855,12 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
   useEffect(() => {
     if (redoTrigger !== undefined && redoTrigger !== prevRedoTrigger.current) {
       prevRedoTrigger.current = redoTrigger;
+      if (isDrawingRef.current || transformDragRef.current) return;
       if (redoStack.length > 0) {
         const nextSnapshot = redoStack[redoStack.length - 1];
+        const currentStrokes = strokesRef.current;
         setRedoStack((prev) => prev.slice(0, -1));
-        setUndoStack((prev) => [...prev, strokesRef.current]);
+        setUndoStack((prev) => [...prev, currentStrokes]);
         setStrokes(nextSnapshot);
         setSelectedStrokeIds(new Set());
         onStrokesUpdate(JSON.stringify(nextSnapshot));

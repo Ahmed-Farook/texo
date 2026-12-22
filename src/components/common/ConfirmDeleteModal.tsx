@@ -26,18 +26,17 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
 
+    // Capture phase: the dialog owns these keys, so app-wide shortcuts (Escape closes the note) don't run too
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        onConfirm();
-      }
+      if (e.key !== 'Escape' && e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') onClose();
+      else onConfirm();
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, onClose, onConfirm]);
 
   if (!isOpen) return null;
