@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { inflateSync } from 'node:zlib';
 const { chromium } = await import(process.env.TEXO_PLAYWRIGHT_MODULE || 'playwright');
 const out = resolve(process.env.TEXO_PDF_TEST_OUTPUT || 'test-results/pdf');
 await mkdir(out, { recursive: true });
@@ -36,6 +37,17 @@ const note = {
     { id: 'highlight', tool: 'highlighter', color: '#f0b326', size: 7, points: [{ x: 10, y: 80 }, { x: 110, y: 80 }] },
   ]),
 };
+
+/** The invisible text laid over each page, which makes a PDF selectable and searchable */
+function selectableText(pdf) {
+  const found = [];
+  for (const [, stream] of pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let page;
+    try { page = inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'); } catch { continue; }
+    for (const [, text] of page.matchAll(/\((.*?)\) Tj/g)) found.push(text);
+  }
+  return found.join(' ').replace(/\s+/g, ' ');
+}
 
 const context = await browser.newContext();
 const results = [];
@@ -150,6 +162,9 @@ try {
     }, note);
     await writeFile(`${out}/${mode.name}.pdf`, Buffer.from(pdf.bytes));
     assert.equal(Buffer.from(pdf.bytes).subarray(0, 5).toString(), '%PDF-');
+    const selectable = selectableText(Buffer.from(pdf.bytes));
+    assert.ok(selectable.includes('PDF export verification This paragraph'), `The title must be selectable, got: ${selectable.slice(0, 80)}`);
+    assert.equal(selectable.split('PDF export verification').length, 2, 'The title must appear once');
     results.push({ mode: mode.name, elementsCompared: comparison.count, pdfBytes: pdf.size });
 
     if (mode.name === 'desktop') {
