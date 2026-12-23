@@ -1,5 +1,6 @@
 import { Folder, Note } from '../types/note';
 import * as noteStore from './noteStore';
+import { isTouchDevice } from './device';
 
 export const SYSTEM_FOLDERS: Folder[] = [
   { id: 'default', name: 'Notes', isSystem: true },
@@ -13,11 +14,22 @@ export const INITIAL_FOLDERS: Folder[] = [
   { id: 'personal', name: 'Personal & Ideas' },
 ];
 
+const welcomeContent = (howToCreate: string) =>
+  `<h1>Welcome to texō 👋</h1><p>We're so glad you're here! This is your clean, distraction-free space for capturing quick thoughts, daily to-dos, and big ideas.</p><p>Everything you write is saved automatically to your device with <strong>0ms local speed</strong>, works completely offline, and can be synced across all your devices with <strong>Zero-Knowledge End-to-End Encryption</strong>.</p><h3>✨ A few things to try:</h3><ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Check off items on your to-do lists</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>${howToCreate}</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Organize your ideas into custom folders in the sidebar</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Sign in to sync seamlessly between macOS, Windows, Android, and Web</p></div></li></ul><p></p><blockquote><p>“Simplicity is the ultimate sophistication.” — Make yourself at home and happy writing! 💛</p></blockquote>`;
+const WELCOME_ON_COMPUTER = welcomeContent(
+  'Create a fresh note with <strong>New Note</strong> (or press <code>Cmd+N</code> / <code>Ctrl+N</code>)'
+);
+const WELCOME_ON_PHONE = welcomeContent('Tap <strong>+</strong> to create a note, or hold it for more choices');
+
+/** The welcome note's text as texō wrote it, on any device: not something the user wrote. */
+export const isWelcomeContent = (content: string): boolean =>
+  content === WELCOME_ON_COMPUTER || content === WELCOME_ON_PHONE;
+
 export const INITIAL_NOTES: Note[] = [
   {
     id: 'note-welcome',
     title: 'Welcome to texō',
-    content: `<h1>Welcome to texō 👋</h1><p>We're so glad you're here! This is your clean, distraction-free space for capturing quick thoughts, daily to-dos, and big ideas.</p><p>Everything you write is saved automatically to your device with <strong>0ms local speed</strong>, works completely offline, and can be synced across all your devices with <strong>Zero-Knowledge End-to-End Encryption</strong>.</p><h3>✨ A few things to try:</h3><ul data-type="taskList"><li data-checked="true" data-type="taskItem"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Check off items on your to-do lists</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Create a fresh note with <strong>New Note</strong> (or press <code>Cmd+N</code> / <code>Ctrl+N</code>)</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Organize your ideas into custom folders in the sidebar</p></div></li><li data-checked="false" data-type="taskItem"><label><input type="checkbox"><span></span></label><div><p>Sign in to sync seamlessly between macOS, Windows, Android, and Web</p></div></li></ul><p></p><blockquote><p>“Simplicity is the ultimate sophistication.” — Make yourself at home and happy writing! 💛</p></blockquote>`,
+    content: isTouchDevice() ? WELCOME_ON_PHONE : WELCOME_ON_COMPUTER,
     plainTextPreview: "We're so glad you're here! This is your clean, distraction-free space for capturing quick thoughts, daily to-dos, and big ideas...",
     folderId: 'default',
     isPinned: true,

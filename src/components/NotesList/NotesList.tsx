@@ -222,7 +222,7 @@ export const NotesList: React.FC<NotesListProps> = ({
       )}
 
       {/* Search Bar */}
-      <div className={isMobile ? 'px-4 pt-1 pb-2.5' : 'p-2.5 border-b border-apple-border dark:border-apple-borderDark'}>
+      <div className={isMobile ? 'px-4 pt-1 pb-3' : 'p-2.5 border-b border-apple-border dark:border-apple-borderDark'}>
         <div className="relative flex items-center">
           <Search size={isMobile ? 17 : 14} className={`absolute ${isMobile ? 'left-3' : 'left-2.5'} text-[#5A6E82] dark:text-[#8AA0B4] pointer-events-none`} />
           <input
@@ -245,7 +245,7 @@ export const NotesList: React.FC<NotesListProps> = ({
       </div>
 
       {showFolderChips && !isSelectionMode && (
-        <div className="px-4 pb-2 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
+        <div className="px-4 pb-3 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
           {[{ id: 'default', name: 'All' }, ...chipFolders].map((f) => {
             const isActive = selectedFolderId === f.id;
             return (
@@ -299,7 +299,7 @@ export const NotesList: React.FC<NotesListProps> = ({
       )}
 
       {/* Notes List / Gallery container */}
-      <div className={`flex-1 overflow-y-auto ${isMobile ? 'px-2 pt-1 pb-6' : 'p-2'}`}>
+      <div className={`flex-1 overflow-y-auto ${isMobile ? 'px-2 pt-2 pb-8' : 'p-2'}`}>
         {filteredNotes.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-4">
             {selectedFolderId === 'checklists' ? (
@@ -342,11 +342,11 @@ export const NotesList: React.FC<NotesListProps> = ({
             ))}
           </div>
         ) : (
-          <div className={isMobile ? 'space-y-2.5' : 'space-y-3'}>
+          <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
             {/* Pinned Section */}
             {pinnedNotes.length > 0 && (
               <div className="space-y-1">
-                <div className="px-2 text-[10px] md:text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
                   Pinned
                 </div>
                 <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
@@ -378,10 +378,10 @@ export const NotesList: React.FC<NotesListProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className={isMobile ? 'space-y-2.5' : 'space-y-3'}>
+                <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
                   {notesByBucket.map(group => (
                     <div key={group.bucket} className="space-y-1">
-                      <div className="px-2 text-[10px] md:text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                      <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
                         {group.bucket}
                       </div>
                       <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>

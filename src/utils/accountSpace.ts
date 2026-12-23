@@ -1,5 +1,5 @@
 import { Note } from '../types/note';
-import { INITIAL_FOLDERS, INITIAL_NOTES } from './storage';
+import { INITIAL_FOLDERS, INITIAL_NOTES, isWelcomeContent } from './storage';
 import { clearSyncState, getPurgedAt, getSyncBase, hasLocalChanges, setSyncUser } from './syncState';
 import * as noteStore from './noteStore';
 import type { Space } from './noteStore';
@@ -24,7 +24,7 @@ const starterSpace = (): Space => ({ notes: INITIAL_NOTES, folders: INITIAL_FOLD
 
 /** The built-in welcome note, never edited: not something the user wrote. */
 export const isUntouchedWelcome = (n: Note): boolean =>
-  n.id === welcomeSeed.id && n.title === welcomeSeed.title && n.content === welcomeSeed.content;
+  n.id === welcomeSeed.id && n.title === welcomeSeed.title && isWelcomeContent(n.content);
 
 /** Notes the user could lose: not blank drafts, not the untouched welcome note. */
 const realNotes = (notes: Note[]): Note[] => notes.filter((n) => !n.isDraft && !isUntouchedWelcome(n));

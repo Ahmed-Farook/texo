@@ -19,7 +19,7 @@ const HOLD_MS = 450;
 // draws the scrolling list twice and loses the page title.
 const cardClass =
   'rounded-xl overflow-hidden border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
-const rowClass = 'w-full min-h-[52px] pl-3.5 flex items-center gap-3 text-[15px] text-left text-[#1C2B36] dark:text-[#E8EEF3]';
+const rowClass = 'w-full min-h-[52px] pl-3.5 flex items-center gap-3 text-sm text-left text-[#1C2B36] dark:text-[#E8EEF3]';
 const iconClass =
   'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#E8F1F7] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0]';
 

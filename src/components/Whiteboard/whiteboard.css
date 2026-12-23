@@ -38,3 +38,56 @@
 .excalidraw [data-testid='toolbar-embeddable'] {
   display: none !important;
 }
+
+/* The app already keeps clear of the status bar and gesture line; don't leave that space twice */
+.texo-board {
+  --sat: 0px;
+  --sab: 0px;
+}
+
+/* Phones: tools against the top edge, menu and undo against the bottom */
+.texo-board .excalidraw--mobile .FixedSideContainer_side_top {
+  top: 0;
+  left: 0;
+  right: 0;
+}
+.texo-board .excalidraw--mobile .App-top-bar {
+  align-items: stretch;
+}
+.texo-board .excalidraw--mobile .App-toolbar-container {
+  position: relative;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.texo-board .excalidraw--mobile .App-toolbar--mobile {
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid var(--default-border-color);
+}
+.texo-board .excalidraw--mobile .App-toolbar--mobile > .Stack {
+  justify-content: space-between;
+}
+/* Always below the tools, however tall those are */
+.texo-board .excalidraw--mobile .mobile-misc-tools-container {
+  top: calc(100% + 0.75rem);
+  right: 0;
+}
+.texo-board .excalidraw--mobile .App-bottom-bar {
+  margin: 0 !important;
+}
+.texo-board .excalidraw--mobile .App-bottom-bar > .Island {
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1px solid var(--default-border-color);
+}
+
+/* Tips and labels about keys and the mouse */
+.texo-board .excalidraw--mobile .HintViewer,
+.texo-board--touch .HintViewer,
+.texo-board--touch .ToolIcon__keybinding,
+.texo-board--touch .dropdown-menu-item__shortcut,
+.texo-board--touch .context-menu-item__shortcut {
+  display: none !important;
+}

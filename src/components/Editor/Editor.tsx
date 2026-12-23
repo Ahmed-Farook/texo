@@ -30,6 +30,8 @@ import { checkBiometricsAvailable, BiometricCheckResult } from '../../utils/biom
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ChecklistEditor } from './ChecklistEditor';
 import { isChecklistNote, hasRichNoteContent } from '../../utils/storage';
+import { parseChecklist } from '../../utils/checklistHtml';
+import { findMatches } from '../../utils/textSearch';
 import type { Note } from '../../types/note';
 
 const activeNoteModuleRef = { current: null as Note | null };
@@ -613,7 +615,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   const isNoteLocked = Boolean(activeNote?.isLocked && !unlockedNoteIds.has(activeNote.id));
 
   const [currentMatchIndex, setCurrentMatchIndex] = useState(0);
-  const [totalMatches, setTotalMatches] = useState(0);
+  const [editorMatches, setEditorMatches] = useState(0);
 
   // Note in-editor unlock state
   const [unlockPasswordInput, setUnlockPasswordInput] = useState('');
@@ -681,6 +683,21 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
 
   // Pure checklist mode: strictly checkboxes, no drawing, no complex formatters (never applies to rich notes)
   const isChecklistFile = isChecklistNote(activeNote) && !hasRichNoteContent(activeNote?.content);
+
+  // Checklists have their own editor, which marks the matches itself
+  const checklistMatches = useMemo(() => {
+    if (!isChecklistFile || !activeNote || !searchQuery.trim()) return 0;
+    const { title, tasks } = parseChecklist(activeNote.content, activeNote.title || 'To-Do List');
+    return [title, ...tasks.map((t) => t.text)].reduce((sum, text) => sum + findMatches(text, searchQuery).length, 0);
+  }, [isChecklistFile, activeNote?.content, activeNote?.title, searchQuery]);
+  const totalMatches = isChecklistFile ? checklistMatches : editorMatches;
+  useEffect(() => {
+    if (isChecklistFile) setCurrentMatchIndex(0);
+  }, [isChecklistFile, activeNote?.id, searchQuery]);
+  // Ticking off or editing a match can leave fewer of them
+  useEffect(() => {
+    if (isChecklistFile) setCurrentMatchIndex((i) => Math.min(i, Math.max(0, checklistMatches - 1)));
+  }, [isChecklistFile, checklistMatches]);
 
   const handleUnlockSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1354,7 +1371,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
 
   // Synchronize in-note search highlight with active note and search query
   useEffect(() => {
-    if (!editor || editor.isDestroyed) return;
+    if (!editor || editor.isDestroyed || isChecklistFile) return;
     const term = searchQuery.trim();
 
     const { tr } = editor.state;
@@ -1362,30 +1379,32 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     editor.view.dispatch(tr);
 
     const matches = (editor.storage as any).searchHighlight?.matches || [];
-    setTotalMatches(matches.length);
+    setEditorMatches(matches.length);
     setCurrentMatchIndex(0);
 
     if (matches.length > 0) {
       requestAnimationFrame(() => {
-        const el = document.querySelector('.search-match-active');
+        // Not document.querySelector: the other layout's hidden editor has matches too
+        const el = editor.isDestroyed ? null : editor.view.dom.querySelector('.search-match-active');
         if (el) {
           el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       });
     }
-  }, [searchQuery, editor, activeNote?.id, activeNote?.content]);
+  }, [searchQuery, editor, activeNote?.id, activeNote?.content, isChecklistFile]);
 
   const goToMatch = (newIndex: number) => {
     if (!editor || totalMatches === 0) return;
     const boundedIndex = (newIndex + totalMatches) % totalMatches;
     setCurrentMatchIndex(boundedIndex);
+    if (isChecklistFile) return;
 
     const { tr } = editor.state;
     tr.setMeta(searchHighlightPluginKey, { currentIndex: boundedIndex });
     editor.view.dispatch(tr);
 
     requestAnimationFrame(() => {
-      const el = document.querySelector('.search-match-active');
+      const el = editor.isDestroyed ? null : editor.view.dom.querySelector('.search-match-active');
       if (el) {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
@@ -1793,6 +1812,8 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
                   onUpdate={(updates) => updateNote(activeNote.id, updates)}
                   isReadOnly={activeNote.isTrash || isSharedPreview}
                   theme={theme}
+                  searchTerm={searchQuery}
+                  activeMatch={currentMatchIndex}
                 />
               ) : (
                 <>

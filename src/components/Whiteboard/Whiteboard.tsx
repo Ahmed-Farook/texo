@@ -2,6 +2,7 @@ import React, { Component, lazy, Suspense, useEffect, useState } from 'react';
 import { BookmarkPlus, Loader2 } from 'lucide-react';
 import { useNotes } from '../../store/NotesContext';
 import type { Note } from '../../types/note';
+import { isTouchDevice } from '../../utils/device';
 import { describeBoard, parseBoard } from '../../utils/whiteboard';
 
 const WhiteboardCanvas = lazy(() => import('./WhiteboardCanvas'));
@@ -72,7 +73,7 @@ export const Whiteboard: React.FC<{ note: Note; isSharedPreview: boolean }> = ({
           </button>
         )}
       </div>
-      <div className="texo-board flex-1 min-h-0">
+      <div className={`texo-board flex-1 min-h-0 ${isTouchDevice() ? 'texo-board--touch' : ''}`}>
         <BoardBoundary>
           <Suspense
             fallback={

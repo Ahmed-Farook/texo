@@ -148,7 +148,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     : 'Updates have not been checked yet';
 
   // A phone page has room for bigger text and touch targets than the window
-  const row = isPage ? `${rowClass} !text-[15px] !font-medium min-h-[52px]` : rowClass;
+  const row = isPage ? `${rowClass} !text-sm !font-medium min-h-[52px]` : rowClass;
   const input = isPage ? `${inputClass} !text-base h-11` : inputClass;
 
   const sections = (

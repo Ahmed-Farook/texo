@@ -173,7 +173,8 @@ function inheritedStyle(source: HTMLElement, target: HTMLElement) {
 
 function removeEditorDecorations(root: HTMLElement) {
   root.removeAttribute('contenteditable');
-  root.querySelectorAll('.search-match, .search-match-active').forEach(el => el.replaceWith(...el.childNodes));
+  root.querySelectorAll('[data-search-layer]').forEach(el => el.remove());
+  root.querySelectorAll('.search-match, .search-match-active, .checklist-match').forEach(el => el.replaceWith(...el.childNodes));
   root.querySelectorAll('.column-resize-handle, .ProseMirror-gapcursor').forEach(el => el.remove());
   [root, ...root.querySelectorAll<HTMLElement>('*')].forEach(el => {
     // Keep nested contenteditable=false: ProseMirror uses it for math whitespace.

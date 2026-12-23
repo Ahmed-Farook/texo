@@ -19,6 +19,7 @@ import {
   saveStoredFolders,
   SYSTEM_FOLDERS,
   INITIAL_NOTES,
+  isWelcomeContent,
   INITIAL_FOLDERS,
   isChecklistNote,
   hasRichNoteContent,
@@ -405,7 +406,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (fetched.full && localWelcome && !fetched.notes.some((n) => n.id === WELCOME_NOTE_ID)) {
         const isUntouchedSeed =
           !!welcomeSeed &&
-          localWelcome.content === welcomeSeed.content &&
+          isWelcomeContent(localWelcome.content) &&
           localWelcome.title === welcomeSeed.title;
         if (isUntouchedSeed || localWelcome.isTrash) {
           if (fetched.notes.length > 0 || localWelcome.isTrash) {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ExcalidrawImperativeAPI } from '@excalidraw/excalidraw/types';
 import { CaptureUpdateAction, Excalidraw, getSceneVersion, MainMenu, restoreElements } from './excalidraw';
+import { isTouchDevice } from '../../utils/device';
 import { DEFAULT_BOARD_COLOR, parseBoard, serializeBoard } from '../../utils/whiteboard';
 
 interface WhiteboardCanvasProps {
@@ -114,7 +115,8 @@ export const WhiteboardCanvas: React.FC<WhiteboardCanvasProps> = ({ value, isDar
     >
       <MainMenu>
         {!readOnly && <MainMenu.DefaultItems.ClearCanvas />}
-        <MainMenu.DefaultItems.Help />
+        {/* A list of keyboard shortcuts */}
+        {!isTouchDevice() && <MainMenu.DefaultItems.Help />}
         {!readOnly && (
           <>
             <MainMenu.Separator />
