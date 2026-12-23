@@ -4,10 +4,12 @@ import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
-import { MobilePageHeader, mobileHeaderButtonClass } from './MobilePageHeader';
+import { MobilePageHeader, mobileHeaderButtonClass, SettingsButton } from './MobilePageHeader';
 
 interface MobileFoldersProps {
   onOpenFolder: (folderId: string) => void;
+  onOpenSettings: () => void;
+  hasUpdate: boolean;
   /** Lets the Android back button close what's open here first. Returns false when nothing was. */
   backRef: React.MutableRefObject<(() => boolean) | null>;
 }
@@ -70,7 +72,7 @@ const NameForm: React.FC<{
   );
 };
 
-export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, backRef }) => {
+export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOpenSettings, hasUpdate, backRef }) => {
   const { notes, folders, createFolder, renameFolder, deleteFolder, deleteFolders } = useNotes();
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -172,6 +174,7 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, back
             </button>
           )
         )}
+        {!isSelecting && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
       </MobilePageHeader>
 
       <div className="flex-1 overflow-y-auto px-4 pt-1 pb-6 space-y-4">

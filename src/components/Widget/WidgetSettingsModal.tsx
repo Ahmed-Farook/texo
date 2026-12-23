@@ -7,8 +7,10 @@ import {
   WidgetAppearanceConfig,
   getOpenAtLogin,
   getWidgetAppearance,
+  openAppearanceSettings,
   setOpenAtLogin,
   setWidgetAppearance,
+  systemHidesWidgetColors,
 } from '../../utils/widgetSync';
 
 interface WidgetSettingsModalProps {
@@ -19,6 +21,7 @@ interface WidgetSettingsModalProps {
 export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen, onClose }) => {
   const [config, setConfig] = useState<WidgetAppearanceConfig | null>(null);
   const [openAtLogin, setOpenAtLoginState] = useState<boolean | null>(null);
+  const [colorsHidden, setColorsHidden] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -30,8 +33,17 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
     getOpenAtLogin().then((enabled) => {
       if (!cancelled) setOpenAtLoginState(enabled);
     });
+    // Checked again on return from System Settings
+    const checkStyle = () => {
+      systemHidesWidgetColors().then((hidden) => {
+        if (!cancelled) setColorsHidden(hidden);
+      });
+    };
+    checkStyle();
+    window.addEventListener('focus', checkStyle);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', checkStyle);
     };
   }, [isOpen]);
 
@@ -74,6 +86,17 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
         </div>
 
         <div className="px-5 pt-4 pb-6 space-y-7">
+          {colorsHidden && (
+            <div className="p-3 rounded-xl text-xs leading-relaxed bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200">
+              <p>
+                Your Mac's icon and widget style is Clear or Tinted, so macOS hides the colors of every widget. Choose
+                Default or Dark in Appearance to see the color you pick here.
+              </p>
+              <button type="button" onClick={openAppearanceSettings} className="mt-2 font-semibold underline underline-offset-2">
+                Open Appearance settings
+              </button>
+            </div>
+          )}
           <div role="radiogroup" aria-label="Color" className="grid grid-cols-2 gap-3">
             {WIDGET_COLORS.map((color) => {
               const selected = config.color === color.id;

@@ -1,0 +1,40 @@
+/* texō's colors for the whiteboard tools */
+.texo-board .excalidraw {
+  --color-primary: #213a50;
+  --color-primary-darker: #1a2f41;
+  --color-primary-darkest: #142432;
+  --color-primary-light: #dfe8ef;
+  --color-primary-hover: #1a2f41;
+  --color-brand-hover: #1a2f41;
+  --color-brand-active: #142432;
+  --color-surface-primary-container: #dfe8ef;
+  --color-on-primary-container: #213a50;
+  --color-surface-low: #f3ecdf;
+  --color-surface-lowest: #ffffff;
+  --island-bg-color: #faf6ef;
+  --default-bg-color: #faf6ef;
+}
+.texo-board .excalidraw.theme--dark {
+  --color-primary: #7eaad0;
+  --color-primary-darker: #9dc3e6;
+  --color-primary-darkest: #a8cef0;
+  --color-primary-light: #254260;
+  --color-primary-hover: #9dc3e6;
+  --color-brand-hover: #9dc3e6;
+  --color-brand-active: #a8cef0;
+  --color-surface-primary-container: #254260;
+  --color-on-primary-container: #cbe2f5;
+  --color-surface-low: #223344;
+  --color-surface-lowest: #1c2733;
+  --island-bg-color: #1c2733;
+  --default-bg-color: #1c2733;
+}
+/* Shape libraries are downloaded from another website and wouldn't sync */
+.texo-board .excalidraw .sidebar-trigger,
+.texo-board .excalidraw .default-sidebar-trigger {
+  display: none !important;
+}
+/* Embedded web pages aren't kept in a saved board (see parseBoard) */
+.excalidraw [data-testid='toolbar-embeddable'] {
+  display: none !important;
+}

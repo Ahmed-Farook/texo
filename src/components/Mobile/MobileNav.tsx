@@ -1,13 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { FileText, Folder, ListTodo, PenLine, Plus, Settings } from 'lucide-react';
+import { FileText, Folder, ListTodo, PenLine, Plus, Shapes } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 
-export type MobileTab = 'notes' | 'checklists' | 'folders' | 'settings';
-export type NewItemKind = 'note' | 'checklist' | 'drawing';
+export type MobileTab = 'notes' | 'checklists' | 'whiteboards' | 'folders';
+export type NewItemKind = 'note' | 'checklist' | 'drawing' | 'whiteboard';
 
 interface MobileNavProps {
-  active: MobileTab;
-  hasUpdate: boolean;
+  /** Null on pages that aren't in the bar, like Settings */
+  active: MobileTab | null;
   isMenuOpen: boolean;
   onMenuOpenChange: (open: boolean) => void;
   onSelect: (tab: MobileTab) => void;
@@ -23,11 +23,11 @@ const menuItems = [
   { kind: 'note', label: 'Note', Icon: FileText },
   { kind: 'checklist', label: 'Checklist', Icon: ListTodo },
   { kind: 'drawing', label: 'Drawing', Icon: PenLine },
+  { kind: 'whiteboard', label: 'Whiteboard', Icon: Shapes },
 ] as const;
 
 export const MobileNav: React.FC<MobileNavProps> = ({
   active,
-  hasUpdate,
   isMenuOpen,
   onMenuOpenChange,
   onSelect,
@@ -65,7 +65,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           onSelect(id);
         }}
         aria-current={isActive ? 'page' : undefined}
-        aria-label={id === 'settings' && hasUpdate ? 'Settings, update available' : undefined}
         className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
           isActive ? 'text-apple-yellow dark:text-[#A8CEF0]' : 'text-[#5A6E82] dark:text-[#8AA0B4]'
         }`}
@@ -76,9 +75,6 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           }`}
         >
           <Icon size={20} strokeWidth={isActive ? 2.25 : 1.9} />
-          {id === 'settings' && hasUpdate && (
-            <span className="absolute top-0.5 right-2 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-[#F7F2EA] dark:ring-[#131B24]" />
-          )}
         </span>
         <span className={`text-[11px] leading-none ${isActive ? 'font-semibold' : 'font-medium'}`}>{label}</span>
       </button>
@@ -126,7 +122,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         <div className="flex justify-center">
           <button
             type="button"
-            aria-label={isMenuOpen ? 'Close menu' : active === 'checklists' ? 'New checklist' : 'New note'}
+            aria-label={isMenuOpen ? 'Close menu' : active === 'checklists' ? 'New checklist' : active === 'whiteboards' ? 'New whiteboard' : 'New note'}
             aria-haspopup="menu"
             aria-expanded={isMenuOpen}
             onPointerDown={startHold}
@@ -148,8 +144,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
             <Plus size={26} className={`transition-transform duration-150 ${isMenuOpen ? 'rotate-45' : ''}`} />
           </button>
         </div>
+        {tab('whiteboards', 'Whiteboards', Shapes)}
         {tab('folders', 'Folders', Folder)}
-        {tab('settings', 'Settings', Settings)}
       </nav>
     </>
   );

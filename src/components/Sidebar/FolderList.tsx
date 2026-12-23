@@ -11,6 +11,7 @@ import {
   Sparkles,
   Pencil,
   ListTodo,
+  Shapes,
 } from 'lucide-react';
 import { useNotes } from '../../store/NotesContext';
 import { CURRENT_VERSION } from '../../utils/updateChecker';
@@ -18,6 +19,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
 import { isChecklistNote } from '../../utils/storage';
+import { isWhiteboardNote } from '../../utils/whiteboard';
 
 interface FolderListProps {
   onCheckUpdates?: () => void;
@@ -74,7 +76,8 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
 
   // Calculate note counts
   const checklistsCount = notes.filter(n => !n.isTrash && isChecklistNote(n)).length;
-  const defaultNotesCount = notes.filter(n => !n.isTrash && !isChecklistNote(n)).length;
+  const defaultNotesCount = notes.filter(n => !n.isTrash && !isChecklistNote(n) && !isWhiteboardNote(n)).length;
+  const whiteboardsCount = notes.filter(n => !n.isTrash && isWhiteboardNote(n)).length;
   const trashCount = notes.filter(n => n.isTrash).length;
 
   const getFolderCount = (folderId: string) => {
@@ -197,6 +200,26 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
               </div>
               <span className={`text-[11px] ${selectedFolderId === 'checklists' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0] font-medium'}`}>
                 {checklistsCount}
+              </span>
+            </button>
+
+            <button
+              onClick={() => {
+                triggerHaptic();
+                setSelectedFolderId('whiteboards');
+              }}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
+                selectedFolderId === 'whiteboards'
+                  ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
+                  : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
+              }`}
+            >
+              <div className="flex items-center space-x-2 truncate">
+                <Shapes size={15} className={selectedFolderId === 'whiteboards' ? 'text-white' : 'text-[#395060] dark:text-[#7EAAD0]'} />
+                <span className="truncate">Whiteboards</span>
+              </div>
+              <span className={`text-[11px] ${selectedFolderId === 'whiteboards' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0] font-medium'}`}>
+                {whiteboardsCount}
               </span>
             </button>
           </div>

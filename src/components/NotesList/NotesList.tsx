@@ -14,6 +14,7 @@ import {
   FolderInput,
   Download,
   ListTodo,
+  Shapes,
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
@@ -22,7 +23,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { getDateBucket, DateBucket } from '../../utils/dateUtils';
 import type { UpdateInfo } from '../../utils/updateChecker';
 import type { Note } from '../../types/note';
-import { MobilePageHeader, mobileHeaderButtonClass } from '../Mobile/MobilePageHeader';
+import { MobilePageHeader, mobileHeaderButtonClass, SettingsButton } from '../Mobile/MobilePageHeader';
 import { isChecklistNote } from '../../utils/storage';
 
 interface NotesListProps {
@@ -34,6 +35,8 @@ interface NotesListProps {
   isMobile?: boolean;
   /** Phone only: leaves Recently Deleted */
   onBackToFolders?: () => void;
+  /** Phone only */
+  onOpenSettings?: () => void;
 }
 
 export const NotesList: React.FC<NotesListProps> = ({
@@ -43,6 +46,7 @@ export const NotesList: React.FC<NotesListProps> = ({
   updateInfo,
   isMobile = false,
   onBackToFolders,
+  onOpenSettings,
 }) => {
   const {
     notes,
@@ -97,13 +101,14 @@ export const NotesList: React.FC<NotesListProps> = ({
     .filter(group => group.notes.length > 0);
 
   const isChecklists = selectedFolderId === 'checklists';
+  const isWhiteboards = selectedFolderId === 'whiteboards';
   const isTrash = selectedFolderId === 'trash';
   const isSearching = searchQuery.trim().length > 0;
-  const itemName = isSearching ? 'result' : isChecklists ? 'checklist' : 'note';
+  const itemName = isSearching ? 'result' : isChecklists ? 'checklist' : isWhiteboards ? 'whiteboard' : 'note';
   const chipFolders = folders.filter(
     (f) => f?.name?.trim() && f.id !== 'default' && f.id !== 'checklists' && f.id !== 'trash'
   );
-  const showFolderChips = isMobile && !isSearching && !isChecklists && !isTrash && chipFolders.length > 0;
+  const showFolderChips = isMobile && !isSearching && !isChecklists && !isWhiteboards && !isTrash && chipFolders.length > 0;
   const activeChipRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     activeChipRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -143,7 +148,7 @@ export const NotesList: React.FC<NotesListProps> = ({
         </div>
       ) : isMobile ? (
         <MobilePageHeader
-          title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : 'Notes'}
+          title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : isWhiteboards ? 'Whiteboards' : 'Notes'}
           subtitle={`${filteredNotes.length} ${itemName}${filteredNotes.length === 1 ? '' : 's'}`}
           leading={
             isTrash && (
@@ -178,7 +183,7 @@ export const NotesList: React.FC<NotesListProps> = ({
               openAuthModal();
             }}
             aria-label={user ? `Account and sync, ${syncStatus}` : 'Sign in to sync'}
-            className="relative w-10 h-10 -mr-2 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
+            className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
           >
             {user ? <Cloud size={21} /> : <CloudOff size={21} />}
             {user && (
@@ -195,11 +200,12 @@ export const NotesList: React.FC<NotesListProps> = ({
               />
             )}
           </button>
+          {onOpenSettings && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
         </MobilePageHeader>
       ) : (
         <div className="h-10 px-3.5 flex items-center justify-between border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/90 dark:bg-[#131B24]/90 backdrop-blur-md shrink-0">
           <span className="text-xs font-semibold text-[#3B4D5E] dark:text-[#95ACC0]">
-            {filteredNotes.length} {filteredNotes.length === 1 ? 'note' : 'notes'}
+            {filteredNotes.length} {itemName}{filteredNotes.length === 1 ? '' : 's'}
           </span>
           {filteredNotes.length > 0 && (
             <button
@@ -252,7 +258,7 @@ export const NotesList: React.FC<NotesListProps> = ({
                   triggerHaptic();
                   setSelectedFolderId(f.id);
                 }}
-                className={`h-9 px-3.5 rounded-full text-sm font-medium whitespace-nowrap max-w-[180px] truncate shrink-0 border transition-colors ${
+                className={`h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap max-w-[180px] truncate shrink-0 border transition-colors ${
                   isActive
                     ? 'bg-apple-yellow border-apple-yellow dark:bg-[#345A7D] dark:border-[#345A7D] text-white'
                     : 'bg-[#FAF6EF] dark:bg-[#1C2733] border-[#DFD3C0] dark:border-[#263747] text-[#3B4D5E] dark:text-[#CBD8E3]'
@@ -298,6 +304,8 @@ export const NotesList: React.FC<NotesListProps> = ({
           <div className="h-full flex flex-col items-center justify-center text-center p-4">
             {selectedFolderId === 'checklists' ? (
               <ListTodo size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
+            ) : isWhiteboards ? (
+              <Shapes size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
             ) : (
               <FileText size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
             )}
@@ -306,6 +314,8 @@ export const NotesList: React.FC<NotesListProps> = ({
                 ? `No notes matching "${searchQuery}"`
                 : selectedFolderId === 'checklists'
                 ? 'No Checklists Yet'
+                : isWhiteboards
+                ? 'No Whiteboards Yet'
                 : unreadableCount > 0
                 ? 'Your notes are still locked'
                 : 'No Notes Yet'}
@@ -316,7 +326,7 @@ export const NotesList: React.FC<NotesListProps> = ({
                 className="mt-3.5 inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#172A3C] dark:text-[#A8CEF0] bg-[#DFD3C0]/70 dark:bg-[#254260]/80 hover:bg-[#DFD3C0] dark:hover:bg-[#254260] border border-[#213A50]/20 dark:border-[#7EAAD0]/50 transition-all duration-150 shadow-xs active:scale-95"
               >
                 <Plus size={14} className="stroke-[2.5]" />
-                <span>{selectedFolderId === 'checklists' ? 'Create a checklist' : 'Create a note'}</span>
+                <span>{selectedFolderId === 'checklists' ? 'Create a checklist' : isWhiteboards ? 'Create a whiteboard' : 'Create a note'}</span>
               </button>
             )}
           </div>
@@ -332,14 +342,14 @@ export const NotesList: React.FC<NotesListProps> = ({
             ))}
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className={isMobile ? 'space-y-2.5' : 'space-y-3'}>
             {/* Pinned Section */}
             {pinnedNotes.length > 0 && (
               <div className="space-y-1">
-                <div className="px-2 text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                <div className="px-2 text-[10px] md:text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
                   Pinned
                 </div>
-                <div className={isSelectionMode ? "space-y-3" : "space-y-1.5"}>
+                <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
                   {pinnedNotes.map(note => (
                     <NoteCard
                       key={note.id}
@@ -356,7 +366,7 @@ export const NotesList: React.FC<NotesListProps> = ({
             {unpinnedNotes.length > 0 && (
               searchQuery.trim().length > 0 ? (
                 <div className="space-y-1">
-                  <div className={isSelectionMode ? "space-y-3" : "space-y-1.5"}>
+                  <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
                     {unpinnedNotes.map(note => (
                       <NoteCard
                         key={note.id}
@@ -368,13 +378,13 @@ export const NotesList: React.FC<NotesListProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className={isMobile ? 'space-y-2.5' : 'space-y-3'}>
                   {notesByBucket.map(group => (
                     <div key={group.bucket} className="space-y-1">
-                      <div className="px-2 text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                      <div className="px-2 text-[10px] md:text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
                         {group.bucket}
                       </div>
-                      <div className={isSelectionMode ? "space-y-3" : "space-y-1.5"}>
+                      <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
                         {group.notes.map(note => (
                           <NoteCard
                             key={note.id}

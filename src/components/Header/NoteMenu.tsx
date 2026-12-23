@@ -12,6 +12,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
+import { isWhiteboardNote } from '../../utils/whiteboard';
 import { Note } from '../../types/note';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -23,6 +24,8 @@ const EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
   { id: 'txt', label: 'Plain text' },
   { id: 'html', label: 'HTML' },
 ];
+
+const BOARD_FORMATS: typeof EXPORT_FORMATS = [{ id: 'pdf', label: 'Picture (PNG)' }];
 
 interface NoteMenuProps {
   note: Note;
@@ -124,7 +127,7 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
               <ChevronDown size={16} className={`opacity-60 transition-transform ${showFormats ? 'rotate-180' : ''}`} />
             </button>
             {showFormats &&
-              EXPORT_FORMATS.map((format) => (
+              (isWhiteboardNote(note) ? BOARD_FORMATS : EXPORT_FORMATS).map((format) => (
                 <button
                   key={format.id}
                   type="button"

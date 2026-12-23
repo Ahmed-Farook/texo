@@ -48,6 +48,7 @@ import {
   reencryptUnreadable,
   LOCKED_FOLDER,
 } from '../utils/supabaseSync';
+import { describeBoard, EMPTY_BOARD, isWhiteboardNote } from '../utils/whiteboard';
 import { deriveKeyFromPassword, deriveKeyFromRecovery, openNotesKey } from '../utils/crypto';
 import { calibrateServerClock, serverNow } from '../utils/clock';
 import {
@@ -1018,9 +1019,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         const isChecklist = isChecklistNote(note);
 
         if (selectedFolderId === 'default') {
-          // Main Notes section contains EVERY note that is not a checklist
-          if (isChecklist) return false;
-          return true;
+          // Main Notes section contains EVERY note that is not a checklist or a whiteboard
+          return !isChecklist && !isWhiteboardNote(note);
+        } else if (selectedFolderId === 'whiteboards') {
+          return isWhiteboardNote(note);
         } else if (selectedFolderId === 'checklists') {
           // Checklists section contains EVERY checklist
           if (!isChecklist) return false;
@@ -1070,6 +1072,26 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   // Create new note (kept as unsaved local draft until user makes first real edit or drawing)
   const createNote = useCallback((folderId?: string): Note => {
     triggerHaptic();
+    if (folderId === 'whiteboards' || (!folderId && selectedFolderId === 'whiteboards')) {
+      // Shown in their own section, but kept in a normal folder so older versions list them too
+      const board: Note = {
+        id: `note-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        ...describeBoard('Whiteboard', []),
+        drawingStrokes: EMPTY_BOARD,
+        folderId: 'default',
+        isChecklist: false,
+        isDraft: true,
+        isPinned: false,
+        isTrash: false,
+        createdAt: serverNow(),
+        updatedAt: serverNow(),
+      };
+      setSelectedFolderIdState('whiteboards');
+      setNotes(prev => [board, ...prev.filter(n => !n.isDraft)]);
+      setActiveNoteIdState(board.id);
+      setMobileView('editor');
+      return board;
+    }
     const isChecklistTarget =
       folderId === 'checklists' || (!folderId && selectedFolderId === 'checklists');
     const targetFolder =
@@ -1410,6 +1432,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     setNotes((prev) => [permanentNote, ...prev]);
     setSharedPreviewNote(null);
+    // The section it belongs to, or it would close again straight away
+    if (isWhiteboardNote(permanentNote)) setSelectedFolderIdState('whiteboards');
     setActiveNoteId(permanentNote.id);
     cleanShareUrl();
     setImportedSharedToast(`"${permanentNote.title}" saved to your notes`);

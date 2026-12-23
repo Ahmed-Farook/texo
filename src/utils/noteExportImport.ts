@@ -1,3 +1,4 @@
+import { boardToPng, isWhiteboardNote, parseBoard } from './whiteboard';
 import JSZip from 'jszip';
 import { generateNotePdfBlob } from './notePdf';
 export { generateNotePdfBlob } from './notePdf';
@@ -518,6 +519,10 @@ export async function exportSingleNote(
   formatType: 'markdown' | 'txt' | 'html' | 'pdf'
 ): Promise<void> {
   const safeBase = sanitizeFilename(note.title || 'Untitled');
+  if (isWhiteboardNote(note)) {
+    await saveOrShareBlob(await boardToPng(note), `${safeBase}.png`);
+    return;
+  }
   if (formatType === 'pdf') {
     const pdfBlob = await generateNotePdfBlob(note);
     await saveOrShareBlob(pdfBlob, `${safeBase}.pdf`);
@@ -546,7 +551,10 @@ export async function exportNotesAsZip(
     const count = usedNames.get(baseName.toLowerCase()) || 0;
     usedNames.set(baseName.toLowerCase(), count + 1);
 
-    if (formatType === 'pdf') {
+    if (isWhiteboardNote(note)) {
+      if (parseBoard(note.drawingStrokes).elements.length === 0) continue;
+      zip.file(count === 0 ? `${baseName}.png` : `${baseName} (${count + 1}).png`, await boardToPng(note));
+    } else if (formatType === 'pdf') {
       const pdfBlob = await generateNotePdfBlob(note);
       const uniqueName = count === 0 ? `${baseName}.pdf` : `${baseName} (${count + 1}).pdf`;
       zip.file(uniqueName, pdfBlob);

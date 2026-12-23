@@ -1,6 +1,6 @@
 // macOS widget support. The widget (mac-widget/) is a separate sandboxed process, so it and texō share a
 // folder: texō writes state.json, the widget drops one file per change into ops/. See Store.swift.
-const { app, BrowserWindow, ipcMain } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, systemPreferences } = require('electron');
 const { execFile } = require('child_process');
 const { randomUUID } = require('crypto');
 const fs = require('fs');
@@ -203,6 +203,14 @@ const methods = {
     opacity: state.opacity ?? 100,
   }),
   setWidgetAppearance: ({ color, opacity }) => saveState({ color, opacity }),
+  // With the Clear or Tinted icon and widget style, macOS leaves out every widget's own colors
+  getSystemStyle: () => ({
+    hidesColors: /^(clear|tinted)/i.test(systemPreferences.getUserDefault('AppleIconAppearanceTheme', 'string') || ''),
+  }),
+  openAppearanceSettings: () => {
+    shell.openExternal('x-apple.systempreferences:com.apple.Appearance-Settings.extension');
+    return {};
+  },
   getOpenAtLogin: () => ({ enabled: app.getLoginItemSettings().openAtLogin }),
   setOpenAtLogin: ({ enabled }) => {
     app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });

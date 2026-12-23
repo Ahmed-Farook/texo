@@ -1,6 +1,6 @@
 {
   "name": "texo",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "texō cross-platform note taking application",
   "author": "Ahmed Farook",
   "license": "MIT",
@@ -89,6 +89,7 @@
     "@capacitor/keyboard": "^8.0.6",
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "^8.0.4",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@supabase/supabase-js": "^2.118.0",
     "@tiptap/extension-code-block-lowlight": "^2.27.3",
     "@tiptap/extension-highlight": "^2.11.5",

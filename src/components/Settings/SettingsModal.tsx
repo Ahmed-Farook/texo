@@ -4,6 +4,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Key,
   Loader2,
@@ -34,7 +35,7 @@ interface SettingsModalProps {
   updateError: string | null;
   onCheckUpdates: () => void;
   onOpenUpdate: () => void;
-  /** Phone: a full page of the bottom bar instead of a window */
+  /** Phone: a full page instead of a window */
   isPage?: boolean;
 }
 
@@ -410,7 +411,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (isPage) {
     return (
       <section className="w-full h-full flex flex-col bg-[#F6EFE4] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3]">
-        <MobilePageHeader title="Settings" />
+        <MobilePageHeader
+          title="Settings"
+          leading={
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Back"
+              className="w-10 h-10 -ml-3 flex items-center justify-center text-apple-yellow dark:text-[#7EAAD0]"
+            >
+              <ChevronLeft size={24} />
+            </button>
+          }
+        />
         <div className="flex-1 overflow-y-auto px-4 pt-1 pb-6 space-y-6">{sections}</div>
       </section>
     );

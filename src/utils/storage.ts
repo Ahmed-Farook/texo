@@ -4,6 +4,7 @@ import * as noteStore from './noteStore';
 export const SYSTEM_FOLDERS: Folder[] = [
   { id: 'default', name: 'Notes', isSystem: true },
   { id: 'checklists', name: 'Checklists', isSystem: true },
+  { id: 'whiteboards', name: 'Whiteboards', isSystem: true },
   { id: 'trash', name: 'Recently Deleted', isSystem: true },
 ];
 

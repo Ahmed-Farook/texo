@@ -17,6 +17,8 @@ const MAC_WIDGET_METHODS = [
   'setWidgetAppearance',
   'getOpenAtLogin',
   'setOpenAtLogin',
+  'getSystemStyle',
+  'openAppearanceSettings',
 ] as const;
 
 /** The platform's widget bridge: the Android plugin, the Mac app's equivalent, or null elsewhere. */
@@ -49,6 +51,17 @@ export async function setOpenAtLogin(enabled: boolean): Promise<boolean> {
     return false;
   }
 }
+
+/** Mac only: true while the system's widget style hides the colors chosen in texō. */
+export async function systemHidesWidgetColors(): Promise<boolean> {
+  try {
+    return Boolean((await getWidgetPlugin()?.getSystemStyle?.())?.hidesColors);
+  } catch (_) {
+    return false;
+  }
+}
+
+export const openAppearanceSettings = () => getWidgetPlugin()?.openAppearanceSettings?.();
 
 export type WidgetColor = 'indigo' | 'parchment';
 

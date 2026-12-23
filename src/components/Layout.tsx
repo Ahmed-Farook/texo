@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useSyncExternalStore } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { TopNavbar } from './Header/TopNavbar';
@@ -16,10 +16,17 @@ import { WidgetSettingsModal } from './Widget/WidgetSettingsModal';
 import { ConfirmDeleteModal } from './common/ConfirmDeleteModal';
 import { MobileNav, MobileTab, NewItemKind } from './Mobile/MobileNav';
 import { MobileFolders } from './Mobile/MobileFolders';
+import { Whiteboard } from './Whiteboard/Whiteboard';
+import { isWhiteboardNote } from '../utils/whiteboard';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 
 // Matches Tailwind's md breakpoint, where the desktop layout starts
-const isDesktopWidth = () => window.matchMedia('(min-width: 768px)').matches;
+const desktopQuery = window.matchMedia('(min-width: 768px)');
+const isDesktopWidth = () => desktopQuery.matches;
+const onWidthChange = (callback: () => void) => {
+  desktopQuery.addEventListener('change', callback);
+  return () => desktopQuery.removeEventListener('change', callback);
+};
 
 export const Layout: React.FC = () => {
   const {
@@ -43,7 +50,21 @@ export const Layout: React.FC = () => {
     dismissSharedPreview,
     sharedNoteLoading,
     sharedNoteError,
+    activeNote,
+    unlockedNoteIds,
   } = useNotes();
+  // Both layouts are always in the page, but only one board may be open at a time
+  const isDesktop = useSyncExternalStore(onWidthChange, isDesktopWidth);
+  // A locked board shows the note's own lock screen first
+  const board =
+    activeNote && isWhiteboardNote(activeNote) && !(activeNote.isLocked && !unlockedNoteIds.has(activeNote.id))
+      ? activeNote
+      : null;
+  const boardRef = useRef(board);
+  boardRef.current = board;
+  const boardPane = board && (
+    <Whiteboard key={board.id} note={board} isSharedPreview={board.id === sharedPreviewNote?.id} />
+  );
   const { isAuthModalOpen, closeAuthModal } = useAuth();
   const [showFormatToolbar, setShowFormatToolbar] = useState(true);
   const checklistActionRef = useRef<(() => void) | null>(null);
@@ -261,6 +282,9 @@ export const Layout: React.FC = () => {
         return;
       }
 
+      // An open whiteboard uses Escape and Cmd/Ctrl + F itself, unless a menu is open over it
+      if (boardRef.current && !isNoteMenuOpenRef.current && !settingsViewRef.current) return;
+
       // Cmd/Ctrl + F: Focus Search Bar
       if (isCmdOrCtrl && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -330,22 +354,24 @@ export const Layout: React.FC = () => {
     },
   };
 
-  const activeTab: MobileTab =
+  const activeTab: MobileTab | null =
     mobilePage === 'settings'
-      ? 'settings'
+      ? null
       : mobilePage === 'folders' || selectedFolderId === 'trash'
       ? 'folders'
       : selectedFolderId === 'checklists'
       ? 'checklists'
+      : selectedFolderId === 'whiteboards'
+      ? 'whiteboards'
       : 'notes';
 
   const handleSelectTab = (tab: MobileTab) => {
     setSearchQuery('');
-    if (tab === 'folders' || tab === 'settings') {
+    if (tab === 'folders') {
       setMobilePage(tab);
       return;
     }
-    setSelectedFolderId(tab === 'checklists' ? 'checklists' : 'default');
+    setSelectedFolderId(tab === 'notes' ? 'default' : tab);
     setMobilePage('list');
   };
 
@@ -354,7 +380,7 @@ export const Layout: React.FC = () => {
     const isInFolder = activeTab === 'notes';
     setSearchQuery('');
     setStartDrawing(kind === 'drawing');
-    createNote(kind === 'checklist' ? 'checklists' : isInFolder ? undefined : 'default');
+    createNote(kind === 'checklist' ? 'checklists' : kind === 'whiteboard' ? 'whiteboards' : isInFolder ? undefined : 'default');
   };
 
   const handleToggleChecklist = () => {
@@ -445,12 +471,14 @@ export const Layout: React.FC = () => {
           </div>
 
           {/* Pane 3: Rich Text Editor */}
+          {(isDesktop && boardPane) || (
           <Editor
             showToolbar={showFormatToolbar}
             onRegisterToggleChecklist={(fn) => {
               checklistActionRef.current = fn;
             }}
           />
+          )}
         </div>
 
         {/* Mobile / Android Responsive Layout */}
@@ -460,6 +488,8 @@ export const Layout: React.FC = () => {
               <div className="flex-1 min-h-0">
                 {mobilePage === 'folders' ? (
                   <MobileFolders
+                    onOpenSettings={() => setMobilePage('settings')}
+                    hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
                     backRef={foldersBackRef}
                     onOpenFolder={(id) => {
                       setSelectedFolderId(id);
@@ -467,10 +497,11 @@ export const Layout: React.FC = () => {
                     }}
                   />
                 ) : mobilePage === 'settings' ? (
-                  <SettingsModal isPage isOpen onClose={() => {}} {...settingsProps} />
+                  <SettingsModal isPage isOpen onClose={() => setMobilePage('list')} {...settingsProps} />
                 ) : (
                   <NotesList
                     isMobile
+                    onOpenSettings={() => setMobilePage('settings')}
                     onBackToFolders={() => setMobilePage('folders')}
                     onCheckUpdates={updater.openModal}
                     hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
@@ -482,17 +513,19 @@ export const Layout: React.FC = () => {
               {!isSelectionMode && !isKeyboardOpen && (
                 <MobileNav
                   active={activeTab}
-                  hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
                   isMenuOpen={isCreateMenuOpen}
                   onMenuOpenChange={setIsCreateMenuOpen}
                   onSelect={handleSelectTab}
-                  onCreate={() => createFromBar(activeTab === 'checklists' ? 'checklist' : 'note')}
+                  onCreate={() => createFromBar(
+                      activeTab === 'checklists' ? 'checklist' : activeTab === 'whiteboards' ? 'whiteboard' : 'note'
+                    )}
                   onCreateKind={createFromBar}
                 />
               )}
             </div>
           ) : (
             <div className="w-full h-full flex flex-col">
+              {(!isDesktop && boardPane) || (
               <Editor
                 startDrawing={startDrawing}
                 showToolbar={showFormatToolbar}
@@ -500,6 +533,7 @@ export const Layout: React.FC = () => {
                   checklistActionRef.current = fn;
                 }}
               />
+              )}
             </div>
           )}
         </div>

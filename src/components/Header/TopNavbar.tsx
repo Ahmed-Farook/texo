@@ -24,6 +24,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { TexoMark } from '../common/TexoMark';
 import { NoteMenu } from './NoteMenu';
 import { LockNoteModal } from '../common/LockNoteModal';
+import { isWhiteboardNote } from '../../utils/whiteboard';
 import { ShareNoteModal } from '../Share/ShareNoteModal';
 
 interface TopNavbarProps {
@@ -156,7 +157,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             className="md:hidden flex items-center space-x-1 text-apple-yellow hover:text-apple-yellowHover dark:text-[#7EAAD0] dark:hover:text-[#9DC3E6] text-xs font-semibold py-1 pr-1.5 pl-0.5 rounded active:opacity-70 transition-opacity"
           >
             <ChevronLeft size={18} />
-            <span>Notes</span>
+            <span>{selectedFolderId === 'whiteboards' ? 'Whiteboards' : selectedFolderId === 'checklists' ? 'Checklists' : 'Notes'}</span>
           </button>
         )}
 
@@ -256,50 +257,28 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               <div className="px-3 py-1 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px]">
                 Export Note As
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('pdf', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 font-medium transition-colors"
-              >
-                PDF Document (.pdf)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('markdown', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                Markdown (.md)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('txt', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                Plain Text (.txt)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('html', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                HTML (.html)
-              </button>
+              {(isWhiteboardNote(noteToExport)
+                ? [['pdf', 'Picture (.png)'] as const]
+                : ([
+                    ['pdf', 'PDF Document (.pdf)'],
+                    ['markdown', 'Markdown (.md)'],
+                    ['txt', 'Plain Text (.txt)'],
+                    ['html', 'HTML (.html)'],
+                  ] as const)
+              ).map(([format, label]) => (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={async () => {
+                    triggerHaptic();
+                    setShowExportMenu(false);
+                    await exportCurrentNote(format, noteToExport);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -520,7 +499,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           }`}
         >
           <SquarePen size={15} />
-          <span>New Note</span>
+          <span>{selectedFolderId === 'whiteboards' ? 'New Whiteboard' : 'New Note'}</span>
         </button>
       </div>
 
