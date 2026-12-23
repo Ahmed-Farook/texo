@@ -17,6 +17,17 @@ jobs:
       tag: ${{ steps.meta.outputs.tag }}
 
     steps:
+      # Without both keys nothing could be signed, so stop before a release appears
+      - name: Check signing keys
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          printf '%s' "$ANDROID_SIGNING" | base64 --decode 2>/dev/null | tar -tzf - 2>/dev/null | grep -q new.keystore ||
+            { echo "::error::The ANDROID_SIGNING secret is missing or incomplete"; exit 1; }
+          printf '%s\n' "$UPDATE_SIGNING_KEY" | openssl pkey -noout 2>/dev/null ||
+            { echo "::error::The UPDATE_SIGNING_KEY secret is missing or incomplete"; exit 1; }
+
       - name: Checkout Code
         uses: actions/checkout@v4
 
@@ -88,9 +99,11 @@ jobs:
           cd android
           ./gradlew assembleDebug
 
-      - name: Prepare APK for Release
+      - name: Sign APK for Release
+        env:
+          ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk texo-${{ steps.meta.outputs.version }}.apk
+          bash android/signing/sign-apk.sh android/app/build/outputs/apk/debug/app-debug.apk texo-${{ steps.meta.outputs.version }}.apk
           ls -lh texo-${{ steps.meta.outputs.version }}.apk
 
       - name: Upload Artifact
@@ -152,17 +165,18 @@ jobs:
       - name: Package macOS DMG
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: npx electron-builder --mac dmg --arm64 --publish never
 
-      - name: Rename and Prepare DMG
+      - name: Rename, Sign and Prepare DMG
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
           DMG_FILE=$(find release -maxdepth 1 -name "*.dmg" | head -n 1)
           echo "Found DMG: $DMG_FILE"
           cp "$DMG_FILE" "texo-${VERSION}-arm64.dmg"
           ls -lh "texo-${VERSION}-arm64.dmg"
+          node scripts/sign-update.cjs "texo-${VERSION}-arm64.dmg" "$VERSION"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -175,7 +189,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ steps.meta.outputs.version }}"
-          gh release upload "$TAG" "texo-${{ steps.meta.outputs.version }}-arm64.dmg" --clobber
+          FILE="texo-${{ steps.meta.outputs.version }}-arm64.dmg"
+          # Signature first: texō refuses a file without one
+          gh release upload "$TAG" "$FILE.sig" --clobber
+          gh release upload "$TAG" "$FILE" --clobber
 
   build-win:
     name: Build Windows Setup EXE
@@ -211,12 +228,12 @@ jobs:
       - name: Package Windows Installer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-          ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
         run: npx electron-builder --win nsis --x64 --publish never
 
-      - name: Rename and Prepare EXE
+      - name: Rename, Sign and Prepare EXE
         shell: bash
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
           SETUP_EXE=$(find release -maxdepth 1 -name "*Setup*.exe" | head -n 1)
@@ -226,6 +243,7 @@ jobs:
           echo "Found real installer: $SETUP_EXE"
           cp "$SETUP_EXE" "texo-Setup-${VERSION}.exe"
           ls -lh "texo-Setup-${VERSION}.exe"
+          node scripts/sign-update.cjs "texo-Setup-${VERSION}.exe" "$VERSION"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4
@@ -239,7 +257,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="v${{ steps.meta.outputs.version }}"
-          gh release upload "$TAG" "texo-Setup-${{ steps.meta.outputs.version }}.exe" --clobber
+          FILE="texo-Setup-${{ steps.meta.outputs.version }}.exe"
+          # Signature first: texō refuses a file without one
+          gh release upload "$TAG" "$FILE.sig" --clobber
+          gh release upload "$TAG" "$FILE" --clobber
 
   # No Mac machine was free: a separate workflow tries again once this run is over
   retry-mac:

@@ -1,12 +1,11 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
+import { HighlighterIcon, PenIcon } from './DrawingIcons';
 import {
   X,
   Check,
   Undo2,
   Redo2,
   Trash2,
-  PenTool,
-  Highlighter,
   Eraser,
   Palette,
   Maximize2,
@@ -442,7 +441,7 @@ export const ImageMarkupModal: React.FC<ImageMarkupModalProps> = ({
                 : 'text-neutral-300 hover:text-white hover:bg-white/5'
             }`}
           >
-            <PenTool size={14} />
+            <PenIcon size={17} />
             <span>Pen</span>
           </button>
           <button
@@ -457,7 +456,7 @@ export const ImageMarkupModal: React.FC<ImageMarkupModalProps> = ({
                 : 'text-neutral-300 hover:text-white hover:bg-white/5'
             }`}
           >
-            <Highlighter size={14} />
+            <HighlighterIcon size={17} />
             <span>Highlighter</span>
           </button>
           <button

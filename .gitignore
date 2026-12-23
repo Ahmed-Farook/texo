@@ -33,3 +33,9 @@ release
 # macOS widget build output
 mac-widget/out
 xcuserdata
+
+# Signing keys never belong in this repo
+*.keystore
+*.jks
+*.p12
+*_SIGNING*.txt

@@ -31,15 +31,7 @@ android {
     namespace = "com.ahmedfarook.notesapp"
     compileSdk = rootProject.ext.compileSdkVersion
 
-    signingConfigs {
-        release {
-            storeFile file('notes.keystore')
-            storePassword 'notesappkeystore'
-            keyAlias 'notes'
-            keyPassword 'notesappkeystore'
-        }
-    }
-
+    // Releases are signed afterwards, by android/signing/sign-apk.sh, with keys that aren't in this repo
     defaultConfig {
         applicationId "com.ahmedfarook.notesapp"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -54,11 +46,7 @@ android {
         }
     }
     buildTypes {
-        debug {
-            signingConfig signingConfigs.release
-        }
         release {
-            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

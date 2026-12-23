@@ -1,6 +1,6 @@
 {
   "name": "texo",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "description": "texō cross-platform note taking application",
   "author": "Ahmed Farook",
   "license": "MIT",
@@ -25,9 +25,6 @@
     "productName": "texo",
     "directories": {
       "output": "release"
-    },
-    "electronDownload": {
-      "mirror": "https://npmmirror.com/mirrors/electron/"
     },
     "files": [
       "dist/**/*",

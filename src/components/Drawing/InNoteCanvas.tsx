@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
+import { getToolCursor } from './DrawingIcons';
 import { Copy, Trash2, X } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -39,26 +40,6 @@ interface InNoteCanvasProps {
   undoTrigger?: number;
   redoTrigger?: number;
   clearTrigger?: number;
-}
-
-/**
- * Clean, High-Contrast Cursors matching user reference drawings
- * Theme-aware: bold white outline on dark theme, bold dark outline on light theme
- */
-function getPenCursor(theme?: 'light' | 'dark') {
-  const isDark = theme === 'dark';
-  const stroke = isDark ? '%23FFFFFF' : '%231C2B36';
-  const fill = isDark ? '%231E293B' : '%23FFFFFF';
-  const tipFill = isDark ? '%237EAAD0' : '%23D97706';
-  return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26' fill='none'%3E%3Cpath d='M2 24 L2 17 L15 4 C17 2 20 2 22 4 C24 6 24 9 22 11 L9 24 Z' fill='${fill}' stroke='${stroke}' stroke-width='2.2' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpolygon points='2,24 2,17 9,24' fill='${tipFill}' stroke='${stroke}' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cline x1='12' y1='7' x2='19' y2='14' stroke='${stroke}' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") 2 24, crosshair`;
-}
-
-function getHighlighterCursor(theme?: 'light' | 'dark') {
-  const isDark = theme === 'dark';
-  const stroke = isDark ? '%23FFFFFF' : '%231C2B36';
-  const fill = isDark ? '%231E293B' : '%23FFFFFF';
-  const chiselColor = '%23FACC15';
-  return `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26' fill='none'%3E%3Cpath d='M4 17 L16 5 L22 11 L10 23 Z' fill='${fill}' stroke='${stroke}' stroke-width='2.2' stroke-linejoin='round'/%3E%3Cpath d='M4 17 L2 24 L7 22 L10 23 Z' fill='${chiselColor}' stroke='${stroke}' stroke-width='2' stroke-linejoin='round'/%3E%3Cline x1='4' y1='17' x2='10' y2='23' stroke='${stroke}' stroke-width='2'/%3E%3C/svg%3E") 2 24, crosshair`;
 }
 
 function isPointInPolygon(px: number, py: number, poly: { x: number; y: number }[]): boolean {
@@ -1461,8 +1442,7 @@ export const InNoteCanvas: React.FC<InNoteCanvasProps> = ({
     if (!isPenMode) return 'default';
     if (activeTool === 'lasso') return 'crosshair';
     if (isEraserTool) return 'none';
-    if (activeTool === 'highlighter') return getHighlighterCursor(theme);
-    return getPenCursor(theme);
+    return getToolCursor(activeTool === 'highlighter' ? 'highlighter' : 'pen', activeColor, theme);
   };
 
   return (

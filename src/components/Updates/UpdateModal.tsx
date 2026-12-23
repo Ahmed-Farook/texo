@@ -104,7 +104,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       setInstallProgress(100);
     } catch (err: any) {
       setIsInstalling(false);
-      setInstallError(err?.message || 'Failed to install update automatically');
+      // Electron puts its own wording in front of the message
+      const message = String(err?.message || '').replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+      setInstallError(message || 'Failed to install update automatically');
     }
   };
 

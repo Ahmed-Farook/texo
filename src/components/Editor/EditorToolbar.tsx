@@ -1,10 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Editor } from '@tiptap/react';
+import { HighlighterIcon, PenIcon } from '../Drawing/DrawingIcons';
 import {
   Keyboard,
-  PenTool,
-  Highlighter,
   Eraser,
   Lasso,
   Hand,
@@ -341,7 +340,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-white'
           }`}
         >
-          <PenTool size={13} />
+          <PenIcon size={16} />
           <span className="hidden xs:inline sm:inline">Draw</span>
         </button>
       </div>
@@ -397,7 +396,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733]'
               }`}
             >
-              {activeDrawingTool === 'highlighter' ? <Highlighter size={14} /> : <PenTool size={14} />}
+              {activeDrawingTool === 'highlighter' ? <HighlighterIcon size={18} /> : <PenIcon size={18} />}
               <span className="hidden sm:inline">
                 {activeDrawingTool === 'highlighter' ? 'Highlighter' : 'Pen'}
               </span>
@@ -439,7 +438,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                         : 'text-[#6E8092] dark:text-[#8AA0B4]'
                     }`}
                   >
-                    <PenTool size={13} />
+                    <PenIcon size={16} />
                     <span>Pen</span>
                   </button>
                   <button
@@ -454,7 +453,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                         : 'text-[#6E8092] dark:text-[#8AA0B4]'
                     }`}
                   >
-                    <Highlighter size={13} />
+                    <HighlighterIcon size={16} />
                     <span>Highlighter</span>
                   </button>
                 </div>

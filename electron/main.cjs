@@ -26,9 +26,9 @@ const { app, BrowserWindow, Menu, ipcMain, shell, systemPreferences } = electron
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
-const http = require('http');
 const https = require('https');
 const { spawn, execSync } = require('child_process');
+const { NOT_GENUINE, parseUpdateUrl, updateFileName, updateUrl, verifyUpdate } = require('./updateCheck.cjs');
 
 // Set application display name
 app.setName('texō');
@@ -208,17 +208,18 @@ function singleDownloadAttempt(url, destPath, onProgress, redirectCount = 0) {
     return Promise.reject(new Error('Too many redirects'));
   }
   return new Promise((resolve, reject) => {
-    let file = fs.createWriteStream(destPath);
     let parsed;
     try {
       parsed = new URL(url);
     } catch (e) {
-      file.close();
       return reject(new Error(`Invalid URL: ${url}`));
     }
-    const client = parsed.protocol === 'http:' ? http : https;
+    if (parsed.protocol !== 'https:') {
+      return reject(new Error('Updates are only downloaded over a secure connection'));
+    }
+    const file = fs.createWriteStream(destPath);
 
-    const req = client.get(
+    const req = https.get(
       url,
       {
         headers: {
@@ -309,6 +310,7 @@ function downloadWithCurl(url, destPath, onProgress) {
     // --connect-timeout 25
     const args = [
       '-L',
+      '--proto', '=https',
       '-f',
       '-C', '-',
       '--retry', '5',
@@ -349,44 +351,62 @@ function downloadWithCurl(url, destPath, onProgress) {
   });
 }
 
-// Multi-mirror resilient file downloader (tries curl first on macOS, then Node HTTPS chain across mirrors)
-async function downloadFileWithProgress(originalUrl, destPath, onProgress) {
-  const candidateUrls = [
-    originalUrl,
-    `https://ghfast.top/${originalUrl}`,
-    `https://ghproxy.net/${originalUrl}`,
-  ];
-
-  // On macOS, if /usr/bin/curl is available, try curl first with automatic resume and retry on ECONNRESET
+// Downloads straight from GitHub: curl first on macOS, since it can resume, then Node
+async function downloadFileWithProgress(url, destPath, onProgress) {
   if (process.platform === 'darwin' && fs.existsSync('/usr/bin/curl')) {
-    for (let i = 0; i < candidateUrls.length; i++) {
-      const candidate = candidateUrls[i];
-      try {
-        await downloadWithCurl(candidate, destPath, onProgress);
-        if (fs.existsSync(destPath) && fs.statSync(destPath).size > 500000) {
-          return;
-        }
-      } catch (err) {
-        console.warn(`[Updater] curl attempt ${i + 1} failed for ${candidate}:`, err.message);
-        try { fs.unlinkSync(destPath); } catch (_) {}
-      }
-    }
-  }
-
-  let lastError = null;
-  for (let i = 0; i < candidateUrls.length; i++) {
-    const candidate = candidateUrls[i];
     try {
-      await singleDownloadAttempt(candidate, destPath, onProgress);
-      return;
+      await downloadWithCurl(url, destPath, onProgress);
+      if (fs.existsSync(destPath) && fs.statSync(destPath).size > 500000) return;
     } catch (err) {
-      console.warn(`[Updater] Attempt ${i + 1} failed for ${candidate}:`, err.message);
-      lastError = err;
-      try { fs.unlinkSync(destPath); } catch (_) {}
+      console.warn('[Updater] curl failed:', err.message);
     }
+    try { fs.unlinkSync(destPath); } catch (_) {}
   }
+  await singleDownloadAttempt(url, destPath, onProgress);
+}
 
-  throw lastError || new Error('Failed to download update from all available mirrors');
+function fetchText(url, redirectCount = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirectCount > 5 || !url.startsWith('https://')) return reject(new Error('Bad redirect'));
+    const req = https.get(url, { headers: { 'User-Agent': 'texo' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        return fetchText(new URL(res.headers.location, url).href, redirectCount + 1).then(resolve, reject);
+      }
+      if (res.statusCode !== 200) {
+        res.resume();
+        return reject(Object.assign(new Error(`HTTP ${res.statusCode}`), { statusCode: res.statusCode }));
+      }
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => (text += chunk));
+      res.on('error', reject);
+      res.on('end', () => resolve(text));
+    });
+    req.on('error', reject);
+    req.setTimeout(30000, () => req.destroy(new Error('Connection timed out')));
+  });
+}
+
+// Downloads an update into a private folder and returns its path only if it's a genuine texō release
+async function downloadUpdate(url) {
+  const { version, file } = parseUpdateUrl(url, process.platform, app.getVersion());
+  const signatureText = await fetchText(`${url}.sig`).catch((err) => {
+    throw new Error(err.statusCode === 404 ? NOT_GENUINE : `The download didn't finish (${err.message}). Try again.`);
+  });
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'texo-update-'));
+  const filePath = path.join(folder, file);
+  try {
+    await downloadFileWithProgress(url, filePath, (percent) => {
+      mainWindow?.webContents.send('updater:progress', percent);
+    });
+    await verifyUpdate({ filePath, file, version, signatureText });
+  } catch (err) {
+    try { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 3 }); } catch (_) {}
+    throw err;
+  }
+  mainWindow?.webContents.send('updater:progress', 100);
+  return { folder, filePath };
 }
 
 // Helper to fetch JSON from API or CDN with redirect support and custom User-Agent
@@ -480,12 +500,9 @@ ipcMain.handle('updater:check', async (_event, token) => {
       let downloadUrl = `https://github.com/${repo}/releases/tag/v${latestVersion}`;
       let assetName = undefined;
 
-      if (platform === 'mac') {
-        assetName = `Apple-Notes-${latestVersion}-arm64.dmg`;
-        downloadUrl = `https://github.com/${repo}/releases/download/v${latestVersion}/${assetName}`;
-      } else if (platform === 'windows') {
-        assetName = `Apple-Notes-Setup-${latestVersion}.exe`;
-        downloadUrl = `https://github.com/${repo}/releases/download/v${latestVersion}/${assetName}`;
+      if (platform !== 'web') {
+        assetName = updateFileName(latestVersion, process.platform);
+        downloadUrl = updateUrl(latestVersion, process.platform);
       }
 
       return {
@@ -533,12 +550,8 @@ ipcMain.handle('updater:install-update', async (_event, downloadUrl) => {
   if (!downloadUrl) throw new Error('No download URL provided');
 
   if (process.platform === 'win32') {
-    const tempExePath = path.join(os.tmpdir(), `Apple-Notes-Setup-${Date.now()}.exe`);
     try {
-      await downloadFileWithProgress(downloadUrl, tempExePath, (percent) => {
-        mainWindow?.webContents.send('updater:progress', percent);
-      });
-      mainWindow?.webContents.send('updater:progress', 100);
+      const { filePath: tempExePath } = await downloadUpdate(downloadUrl);
 
       const installer = spawn(tempExePath, [], {
         detached: true,
@@ -551,7 +564,8 @@ ipcMain.handle('updater:install-update', async (_event, downloadUrl) => {
       }, 400);
       return { success: true };
     } catch (err) {
-      throw new Error(`Windows update failed: ${err.message}`);
+      console.error('[Updater] Windows update failed:', err);
+      throw err;
     }
   }
 
@@ -559,15 +573,10 @@ ipcMain.handle('updater:install-update', async (_event, downloadUrl) => {
     throw new Error('Auto-update is currently supported on macOS and Windows');
   }
 
-  const tempDmgPath = path.join(os.tmpdir(), `Apple-Notes-update-${Date.now()}.dmg`);
-  const scriptPath = path.join(os.tmpdir(), `apply-apple-notes-update-${Date.now()}.sh`);
-
   try {
-    // 1. Download DMG using reliable native https stream with progress reporting
-    await downloadFileWithProgress(downloadUrl, tempDmgPath, (percent) => {
-      mainWindow?.webContents.send('updater:progress', percent);
-    });
-    mainWindow?.webContents.send('updater:progress', 100);
+    // 1. Download the DMG and check that it's genuine
+    const { folder, filePath: tempDmgPath } = await downloadUpdate(downloadUrl);
+    const scriptPath = path.join(folder, 'install.sh');
 
     // 2. Mount DMG silently without opening a Finder window
     let mountPoint = null;
@@ -630,8 +639,7 @@ if rm -rf "$TARGET_APP" 2>/dev/null && cp -a "$SOURCE_APP" "$TARGET_APP" 2>/dev/
   xattr -rd com.apple.quarantine "$TARGET_APP" >/dev/null 2>&1 || true
   # Detach DMG and cleanup
   hdiutil detach "$MOUNT_POINT" -force >/dev/null 2>&1
-  rm -f "$DMG_PATH"
-  rm -f "$0"
+  rm -rf "$(dirname "$DMG_PATH")"
   open -n -a "$TARGET_APP"
 else
   # If in-place replacement cannot be done without elevated permissions, open DMG in Finder
@@ -656,7 +664,8 @@ fi
 
     return { success: true };
   } catch (err) {
-    throw new Error(`macOS update failed: ${err.message}`);
+    console.error('[Updater] macOS update failed:', err);
+    throw err;
   }
 });
 
