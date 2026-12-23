@@ -1,0 +1,35 @@
+name: Retry Mac build
+
+# GitHub sometimes has no free Mac machine and cancels the DMG job before it starts.
+# The release workflow starts this one when that happens. To start it by hand, give it a run id,
+# or leave it empty for the latest release run.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Release run to retry (empty = latest)
+        required: false
+        type: string
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: retry-mac
+  cancel-in-progress: true
+
+jobs:
+  retry:
+    name: Retry until a Mac is free
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Retry the DMG job
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: bash .github/scripts/retry-mac.sh

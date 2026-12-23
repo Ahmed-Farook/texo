@@ -240,3 +240,18 @@ jobs:
         run: |
           TAG="v${{ steps.meta.outputs.version }}"
           gh release upload "$TAG" "texo-Setup-${{ steps.meta.outputs.version }}.exe" --clobber
+
+  # No Mac machine was free: a separate workflow tries again once this run is over
+  retry-mac:
+    name: Queue Mac retry
+    needs: build-mac
+    if: ${{ always() && github.run_attempt == 1 && (needs.build-mac.result == 'cancelled' || needs.build-mac.result == 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+
+    steps:
+      - name: Start the retry workflow
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run retry-mac.yml --repo "$GITHUB_REPOSITORY" --ref main -f run_id="$GITHUB_RUN_ID"
