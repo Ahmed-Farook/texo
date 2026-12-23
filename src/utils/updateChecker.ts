@@ -117,7 +117,7 @@ async function checkViaRawFallback(platform: PlatformType): Promise<UpdateInfo> 
     currentVersion: CURRENT_VERSION,
     latestVersion,
     name: `texō v${latestVersion}`,
-    body: `Version v${latestVersion} includes the latest performance enhancements, in-app updates, and zero-knowledge privacy features.`,
+    body: '',
     publishedAt: new Date().toISOString(),
     releaseUrl: `https://github.com/${GITHUB_REPO}/releases/tag/v${latestVersion}`,
     downloadUrl,

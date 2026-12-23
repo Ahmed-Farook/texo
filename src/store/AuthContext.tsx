@@ -12,6 +12,9 @@ import { supabase, SUPABASE_URL } from '../lib/supabase';
 import { readStoredSession } from '../lib/authFetch';
 import {
   deriveKeyFromPassword,
+  derivePasswordLock,
+  generateNotesKey,
+  lockWithPassword,
   exportKeyToString,
   importKeyFromString,
   deriveKeyFromRecovery,
@@ -202,7 +205,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const lockWithPendingPassword = useCallback(async (notesKey: CryptoKey): Promise<User | null> => {
     if (!pendingPasswordKeyRef.current) return null;
     const { data, error } = await supabase.auth.updateUser({
-      data: { texo_key: await lockNotesKey(notesKey, pendingPasswordKeyRef.current) },
+      data: { texo_key: await lockWithPassword(notesKey, pendingPasswordKeyRef.current) },
     });
     if (error) throw error;
     pendingPasswordKeyRef.current = null;
@@ -227,11 +230,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       let account = data.user;
       pendingPasswordKeyRef.current = null;
       try {
-        const passwordKey = await deriveKeyFromPassword(password, email);
         const record = getKeyRecord(data.user);
-        notesKey = record ? await openNotesKey(record, passwordKey) : passwordKey;
+        notesKey = record
+          ? await openNotesKey(record, await derivePasswordLock(password, email, record))
+          : await deriveKeyFromPassword(password, email);
         if (record && !notesKey) {
-          pendingPasswordKeyRef.current = passwordKey;
+          pendingPasswordKeyRef.current = await derivePasswordLock(password, email);
           // The password was reset, but this device was signed in before and still has the key
           const deviceKey = await getDeviceKey(supabase, data.user);
           if (deviceKey) {
@@ -265,11 +269,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     // Verification landing page
     const emailRedirectTo = `${getWebsite()}/verified.html`;
 
+    // Saved with the account from the start, so the first sign-in finds it also after confirming the email
+    const notesKey = await generateNotesKey();
+    const texo_key = await lockWithPassword(notesKey, await derivePasswordLock(password, email));
+
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         emailRedirectTo,
+        data: { texo_key },
       },
     });
     if (error) {
@@ -279,24 +288,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const needsEmailConfirmation = !data.session;
     if (data.session && data.user) {
-      // Derive Zero-Knowledge AES-GCM Key locally on this device
-      try {
-        const key = await deriveKeyFromPassword(password, email);
-        setEncryptionKey(key);
-        setIsKeyUnlocked(true);
-        const exported = await exportKeyToString(key);
-        localStorage.setItem(`apple_notes_e2ee_${data.user.id}`, exported);
-      } catch (keyErr) {
-        console.error('Failed to derive encryption key on sign-up:', keyErr);
-      }
-
+      await storeKey(data.user.id, notesKey);
       setSession(data.session);
       setUser(data.user);
       setIsAuthModalOpen(false);
     }
     setSyncStatus('synced');
     return { error: null, needsEmailConfirmation };
-  }, []);
+  }, [storeKey]);
 
   const unlockWithPassword = useCallback(async (secret: string): Promise<UnlockResult> => {
     if (!user || !user.email) return 'wrong';
@@ -308,7 +307,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const record = getKeyRecord(account);
       const isLost = record?.id === LOST_KEY_RECORD.id;
 
-      let notesKey = record ? await openNotesKey(record, secretKey) : null;
+      let notesKey = record ? await openNotesKey(record, await derivePasswordLock(secret, user.email, record)) : null;
       if (!notesKey) {
         const recoveryKey = await deriveKeyFromRecovery(secret, user.email);
         const recovery = getRecoveryRecord(account);
@@ -343,9 +342,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [user, storeKey, signIn, lockWithPendingPassword]);
 
   const continueWithoutOldNotes = useCallback(async () => {
-    const newKey = pendingPasswordKeyRef.current;
-    if (!user || !newKey) return false;
+    if (!user || !pendingPasswordKeyRef.current) return false;
     try {
+      const newKey = await generateNotesKey();
       const updated = await lockWithPendingPassword(newKey);
       if (updated) setUser(updated);
       await storeKey(user.id, newKey);
@@ -410,7 +409,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     try {
       // The notes keep their key. It is saved locked with the new password in the same request that
       // changes the password, so there is never a moment where neither password opens the notes.
-      const texo_key = await lockNotesKey(encryptionKey, await deriveKeyFromPassword(newPassword, user.email));
+      const texo_key = await lockWithPassword(encryptionKey, await derivePasswordLock(newPassword, user.email));
       const { data, error } = await supabase.auth.updateUser({ password: newPassword, data: { texo_key } });
       if (error) {
         setSyncStatus('error');

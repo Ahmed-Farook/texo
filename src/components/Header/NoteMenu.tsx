@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Cloud,
   Download,
+  History,
   KeyRound,
   Lock,
   LockKeyholeOpen,
@@ -38,6 +39,7 @@ interface NoteMenuProps {
   hasSyncProblem: boolean;
   onShare: () => void;
   onExport: (format: ExportFormat) => void;
+  onHistory: () => void;
   onLock: () => void;
   onRelock: () => void;
   onRemoveLock: () => void;
@@ -61,6 +63,7 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
   hasSyncProblem,
   onShare,
   onExport,
+  onHistory,
   onLock,
   onRelock,
   onRemoveLock,
@@ -138,6 +141,12 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
                   {format.label}
                 </button>
               ))}
+
+            {canEdit && (!note.isLocked || isUnlocked) && (
+              <button type="button" role="menuitem" onClick={run(onHistory)} className={itemClass}>
+                <History size={17} /> Version history
+              </button>
+            )}
 
             {canEdit &&
               (note.isLocked && isUnlocked ? (

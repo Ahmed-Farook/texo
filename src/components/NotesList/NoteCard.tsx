@@ -4,7 +4,7 @@ import { Note, ViewMode } from '../../types/note';
 import { formatListDate } from '../../utils/dateUtils';
 import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
-import { isWhiteboardNote } from '../../utils/whiteboard';
+import { noteKind } from '../../utils/lockedNote';
 import { isChecklistNote } from '../../utils/storage';
 
 const PHONE_PREVIEW_LENGTH = 32;
@@ -244,7 +244,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
             )}
           </div>
           <p className="text-[11px] text-[#485B6D] dark:text-[#A0B5C8] line-clamp-3 leading-relaxed">
-            {note.plainTextPreview || 'No additional text'}
+            {note.isLocked ? 'Locked note' : note.plainTextPreview || 'No additional text'}
           </p>
         </div>
 
@@ -390,7 +390,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between mb-[7px] md:mb-0.5">
           <div className="flex items-center space-x-1.5 min-w-0 pr-2">
-            {isWhiteboardNote(note) && (
+            {noteKind(note) === 'whiteboard' && (
               <Shapes size={13} aria-label="Whiteboard" className="shrink-0 opacity-70" />
             )}
             {note.isLocked && (
@@ -496,8 +496,8 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
             } ${note.isLocked && !unlockedNoteIds.has(note.id) ? 'italic opacity-85' : ''}`}
           >
             {(() => {
-              if (note.isLocked && !unlockedNoteIds.has(note.id)) {
-                return 'Locked Note';
+              if (note.isLocked) {
+                return unlockedNoteIds.has(note.id) ? 'Unlocked' : 'Locked note';
               }
               const isChecklist = isChecklistNote(note);
               if (isChecklist) {

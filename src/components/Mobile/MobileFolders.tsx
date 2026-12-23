@@ -21,7 +21,7 @@ const cardClass =
   'rounded-xl overflow-hidden border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
 const rowClass = 'w-full min-h-[52px] pl-3.5 flex items-center gap-3 text-sm text-left text-[#1C2B36] dark:text-[#E8EEF3]';
 const iconClass =
-  'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#E8F1F7] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0]';
+  'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#CDDBE6] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0]';
 
 const NameForm: React.FC<{
   initial: string;
@@ -41,7 +41,7 @@ const NameForm: React.FC<{
       className={`${rowClass} pr-1`}
     >
       <div className={iconClass}>
-        <Folder size={17} />
+        <Folder size={18} fill="currentColor" />
       </div>
       <input
         type="text"
@@ -234,7 +234,7 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
                     </span>
                   ) : (
                     <span className={iconClass}>
-                      <Folder size={17} />
+                      <Folder size={18} fill="currentColor" />
                     </span>
                   )}
                   <span className="flex-1 truncate font-medium">{f.name}</span>
@@ -278,7 +278,7 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
                 className={`${rowClass} pr-3.5 font-semibold !text-[#213A50] dark:!text-[#7EAAD0]`}
               >
                 <span className={iconClass}>
-                  <FolderPlus size={17} />
+                  <FolderPlus size={18} />
                 </span>
                 New folder
               </button>
@@ -288,8 +288,8 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
         {!isSelecting && (
           <div className={cardClass}>
             <button type="button" onClick={() => { triggerHaptic(); onOpenFolder('trash'); }} className={`${rowClass} pr-3.5`}>
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-red-500/10 text-red-600 dark:text-red-400">
-                <Trash2 size={17} />
+              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-red-500/15 text-red-700 dark:text-red-400">
+                <Trash2 size={18} />
               </span>
               <span className="flex-1 font-medium">Recently Deleted</span>
               <span className="text-sm text-[#5A6E82] dark:text-[#8AA0B4]">{trashCount}</span>

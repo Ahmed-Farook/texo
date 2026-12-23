@@ -1,5 +1,5 @@
 import React from 'react';
-import { Sparkles, Download, X, ExternalLink, Zap } from 'lucide-react';
+import { X } from 'lucide-react';
 import { UpdateInfo } from '../../utils/updateChecker';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -9,65 +9,35 @@ interface UpdateBannerProps {
   onDismiss: () => void;
 }
 
-export const UpdateBanner: React.FC<UpdateBannerProps> = ({
-  updateInfo,
-  onOpenDetails,
-  onDismiss,
-}) => {
-  const getActionText = () => {
-    if (updateInfo.platform === 'android') return 'Download APK';
-    if (updateInfo.platform === 'mac') return 'Download DMG';
-    if (updateInfo.platform === 'windows') return 'Download EXE';
-    return 'Update';
-  };
-
-  return (
-    <aside
-      aria-label="Software update notification"
-      className="bg-amber-500/10 dark:bg-amber-500/15 border-b border-amber-500/30 px-3.5 py-1.5 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 select-none animate-in slide-in-from-top-2 duration-200 shrink-0 [app-region:no-drag]"
+export const UpdateBanner: React.FC<UpdateBannerProps> = ({ updateInfo, onOpenDetails, onDismiss }) => (
+  <aside
+    aria-label="Software update notification"
+    className="shrink-0 flex items-center gap-2 pl-4 pr-1.5 py-1.5 md:py-1 border-b border-[#DFD3C0] dark:border-[#2D435A] bg-[#E5DCCB] dark:bg-[#1F3040] text-[#1C2B36] dark:text-[#E8EEF3] select-none animate-in slide-in-from-top-2 duration-200 [app-region:no-drag]"
+  >
+    <p className="flex-1 min-w-0 truncate text-sm md:text-[13px] font-medium">
+      texō {updateInfo.latestVersion} is ready
+    </p>
+    <button
+      type="button"
+      onClick={() => {
+        triggerHaptic();
+        onOpenDetails();
+      }}
+      className="shrink-0 h-9 md:h-7 px-4 md:px-3 rounded-lg bg-[#213A50] hover:bg-[#172A3C] dark:bg-[#345A7D] dark:hover:bg-[#3E6A92] text-white text-sm md:text-xs font-semibold active:scale-95 transition"
     >
-      <div className="flex items-center space-x-2 truncate">
-        <Sparkles size={14} className="text-[#395060] dark:text-[#7EAAD0] shrink-0 animate-pulse" />
-        <span className="truncate">
-          <strong>texō v{updateInfo.latestVersion}</strong> is available (you have v
-          {updateInfo.currentVersion}).
-        </span>
-      </div>
-
-      <div className="flex items-center space-x-2 shrink-0 ml-2">
-        <button
-          onClick={() => {
-            triggerHaptic();
-            onOpenDetails();
-          }}
-          className="text-[11px] underline hover:text-amber-700 dark:hover:text-amber-100 hidden sm:inline"
-        >
-          View Changes
-        </button>
-
-        <button
-          onClick={() => {
-            triggerHaptic();
-            onOpenDetails();
-          }}
-          className="flex items-center space-x-1 px-2.5 py-1 rounded-md bg-apple-yellow dark:bg-[#2C4A68] hover:bg-apple-yellowHover dark:hover:bg-[#35587C] text-white font-medium text-[11px] shadow-sm active:scale-95 transition-all"
-        >
-          <Zap size={12} />
-          <span>Update Now</span>
-        </button>
-
-        <button
-          onClick={() => {
-            triggerHaptic();
-            onDismiss();
-          }}
-          className="p-1 text-amber-700/60 dark:text-amber-300/60 hover:text-amber-900 dark:hover:text-amber-100 rounded transition-colors"
-          title="Dismiss update banner"
-        >
-          <X size={13} />
-        </button>
-      </div>
-    </aside>
-  );
-};
-
+      Update
+    </button>
+    <button
+      type="button"
+      onClick={() => {
+        triggerHaptic();
+        onDismiss();
+      }}
+      aria-label="Dismiss update"
+      title="Dismiss"
+      className="shrink-0 w-10 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-lg text-[#4A5D6E] dark:text-[#A9BCCD] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+    >
+      <X size={16} />
+    </button>
+  </aside>
+);

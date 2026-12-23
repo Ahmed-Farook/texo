@@ -573,7 +573,7 @@ export const Layout: React.FC = () => {
       {/* Shared Note Opened Toast */}
       {importedSharedToast && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-[200] max-w-sm px-4 py-2.5 rounded-2xl bg-[#1C2B36] text-[#FAF6EF] dark:bg-[#FAF6EF] dark:text-[#1C2B36] shadow-2xl border border-white/10 dark:border-black/10 flex items-center space-x-2.5 animate-in fade-in slide-in-from-top-3 duration-200">
-          <Sparkles size={16} className="text-apple-yellow shrink-0" />
+          <Sparkles size={16} className="text-[#A9C8E4] dark:text-[#213A50] shrink-0" />
           <span className="text-xs font-medium truncate">{importedSharedToast}</span>
           <button
             onClick={dismissImportedSharedToast}

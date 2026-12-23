@@ -24,7 +24,7 @@ import { getDateBucket, DateBucket } from '../../utils/dateUtils';
 import type { UpdateInfo } from '../../utils/updateChecker';
 import type { Note } from '../../types/note';
 import { MobilePageHeader, mobileHeaderButtonClass, SettingsButton } from '../Mobile/MobilePageHeader';
-import { isChecklistNote } from '../../utils/storage';
+import { noteKind } from '../../utils/lockedNote';
 
 interface NotesListProps {
   width?: number;
@@ -87,8 +87,8 @@ export const NotesList: React.FC<NotesListProps> = ({
     () => notes.filter((n: Note) => selectedNoteIds.includes(n.id)),
     [notes, selectedNoteIds]
   );
-  const hasSelectedChecklist = selectedNotesList.some((n: Note) => isChecklistNote(n));
-  const hasSelectedNormalNote = selectedNotesList.some((n: Note) => !isChecklistNote(n));
+  const hasSelectedChecklist = selectedNotesList.some((n: Note) => noteKind(n) === 'checklist');
+  const hasSelectedNormalNote = selectedNotesList.some((n: Note) => noteKind(n) !== 'checklist');
   const areAllSelectedChecklists = hasSelectedChecklist && !hasSelectedNormalNote;
   const areAllSelectedNotes = hasSelectedNormalNote && !hasSelectedChecklist;
   // Group unpinned notes by date buckets: Today, Yesterday, Previous 7 Days, Older

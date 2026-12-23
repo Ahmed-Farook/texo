@@ -7,6 +7,13 @@ export interface ElectronAPI {
     onWake: (callback: () => void) => () => void;
     onLaunch: (callback: () => void) => () => void;
   };
+  /** Keys of locked notes, behind Touch ID (Mac only) */
+  noteKeys?: {
+    has: (id: string) => Promise<boolean>;
+    save: (id: string, key: string) => Promise<void>;
+    read: (id: string, reason: string) => Promise<string | null>;
+    remove: (id: string) => Promise<void>;
+  };
   onWindowHidden?: (callback: () => void) => () => void;
   sendNewNote: (callback: () => void) => void;
   sendSearch: (callback: () => void) => void;

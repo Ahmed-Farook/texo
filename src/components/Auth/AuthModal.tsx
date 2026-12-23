@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
+import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
 import { TexoLogo } from '../common/TexoLogo';
 
 export const AuthModal: React.FC = () => {
@@ -150,8 +151,9 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
-    if (password.length < 6) {
-      setErrorMsg('Password must be at least 6 characters.');
+    // Shorter passwords from before still sign in
+    if (mode === 'signup' && password.length < MIN_PASSWORD_LENGTH) {
+      setErrorMsg(`Use at least ${MIN_PASSWORD_LENGTH} characters. A few random words work well.`);
       return;
     }
 

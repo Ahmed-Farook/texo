@@ -1,4 +1,5 @@
 import { Folder, Note } from '../types/note';
+import { deleteAllVersions, forgetVersions, recordChange } from './noteHistory';
 
 /**
  * Keeps notes and folders on this device, in IndexedDB. localStorage (the old home) only holds about
@@ -352,6 +353,8 @@ export function saveNotes(forOwner: string, list: Note[]): void {
     next.set(note.id, note);
     if (notesById.get(note.id) === note) continue;
     pending.notes.set(note.id, note);
+    const before = notesById.get(note.id);
+    if (before) recordChange(owner, before, note);
     // Rolling backup: the last version with text, kept if the note is suddenly emptied
     const backup = backups.get(note.id);
     if (!(text(note.content).length === 0 && backup && text(backup.content).length > 5)) backups.set(note.id, note);
@@ -360,6 +363,7 @@ export function saveNotes(forOwner: string, list: Note[]): void {
     if (next.has(id)) return;
     pending.notes.set(id, null);
     backups.delete(id);
+    forgetVersions(id).catch(() => {});
   });
   notesById = next;
   notesList = list;
@@ -438,6 +442,7 @@ export function onOwnerChangedElsewhere(callback: () => void): () => void {
 /** For "Reset & Reload": removes everything stored on this device. */
 export async function deleteEverything(): Promise<void> {
   db?.close();
+  await deleteAllVersions();
   await new Promise<void>((resolve) => {
     const req = indexedDB.deleteDatabase(DB_NAME);
     req.onsuccess = req.onerror = req.onblocked = () => resolve();

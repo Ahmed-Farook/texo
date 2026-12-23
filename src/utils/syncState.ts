@@ -107,6 +107,15 @@ export function recordSyncedNote(note: Note, serverUpdatedAt?: number): void {
   scheduleBaseSave();
 }
 
+/** Removes the readable text kept for merging, once a checklist is locked. */
+export function forgetBaseText(id: string): void {
+  const entry = baseMap()[id];
+  if (!entry?.h) return;
+  delete entry.h;
+  scheduleBaseSave();
+  flushSyncBase();
+}
+
 export function forgetSyncBase(id: string): void {
   if (!currentUserId) return;
   const map = baseMap();

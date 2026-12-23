@@ -9,8 +9,42 @@ permissions:
   contents: write
 
 jobs:
+  # Nothing is released unless every test passes
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Node Dependencies
+        run: npm ci
+
+      - name: Install the test browser
+        run: npx playwright install --with-deps chromium-headless-shell
+
+      - name: Run every test
+        run: npm test
+
+      - name: Keep screenshots of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screenshots
+          path: test-results
+          if-no-files-found: ignore
+
   create-release:
     name: Ensure GitHub Release
+    needs: test
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -44,7 +78,9 @@ jobs:
         run: |
           VERSION="${{ steps.meta.outputs.version }}"
           TAG="${{ steps.meta.outputs.tag }}"
-          gh release view "$TAG" || gh release create "$TAG" --title "texō $TAG" --notes "texō $TAG release for Android, macOS, Windows, and Web"
+          # The "- " lines of the release commit are what people read under "What's new" in the app
+          NOTES="$(git log -1 --format=%b | grep '^- ' || true)"
+          gh release view "$TAG" || gh release create "$TAG" --title "texō $TAG" --notes "${NOTES:-texō $TAG release for Android, macOS, Windows, and Web}"
           
           # Create and attach source archives with texo naming
           git archive --format=zip --prefix=texo-${VERSION}/ HEAD -o "texo-${VERSION}.zip"
@@ -94,16 +130,22 @@ jobs:
       - name: Make Gradlew Executable
         run: chmod +x android/gradlew
 
-      - name: Build Debug APK
+      - name: Build APK
         run: |
           cd android
-          ./gradlew assembleDebug
+          ./gradlew assembleRelease
+
+      - name: Check that the app can't be opened up with a cable
+        run: |
+          BADGING="$("$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)" dump badging android/app/build/outputs/apk/release/app-release-unsigned.apk)"
+          [[ "$BADGING" == *"package: name='com.ahmedfarook.notesapp'"* ]]
+          if [[ "$BADGING" == *application-debuggable* ]]; then echo "This is a test build"; exit 1; fi
 
       - name: Sign APK for Release
         env:
           ANDROID_SIGNING: ${{ secrets.ANDROID_SIGNING }}
         run: |
-          bash android/signing/sign-apk.sh android/app/build/outputs/apk/debug/app-debug.apk texo-${{ steps.meta.outputs.version }}.apk
+          bash android/signing/sign-apk.sh android/app/build/outputs/apk/release/app-release-unsigned.apk texo-${{ steps.meta.outputs.version }}.apk
           ls -lh texo-${{ steps.meta.outputs.version }}.apk
 
       - name: Upload Artifact

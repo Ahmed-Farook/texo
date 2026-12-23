@@ -22,12 +22,13 @@ if (typeof electron === 'string') {
   return;
 }
 
-const { app, BrowserWindow, Menu, ipcMain, shell, systemPreferences } = electron;
+const { app, BrowserWindow, Menu, ipcMain, safeStorage, shell, systemPreferences } = electron;
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const https = require('https');
 const { spawn, execSync } = require('child_process');
+const { createNoteKeys } = require('./noteKeys.cjs');
 const { NOT_GENUINE, parseUpdateUrl, updateFileName, updateUrl, verifyUpdate } = require('./updateCheck.cjs');
 
 // Set application display name
@@ -508,7 +509,7 @@ ipcMain.handle('updater:check', async (_event, token) => {
       return {
         latestVersion,
         name: `texō v${latestVersion}`,
-        body: `Version v${latestVersion} includes the latest performance enhancements, in-app updates, and zero-knowledge privacy features.`,
+        body: '',
         publishedAt: new Date().toISOString(),
         releaseUrl: `https://github.com/${repo}/releases/tag/v${latestVersion}`,
         downloadUrl,
@@ -521,29 +522,12 @@ ipcMain.handle('updater:check', async (_event, token) => {
   }
 });
 
-// Native Biometrics (Touch ID on macOS)
-ipcMain.handle('biometrics:is-available', async () => {
-  try {
-    if (process.platform === 'darwin' && systemPreferences?.canPromptTouchID) {
-      return Boolean(systemPreferences.canPromptTouchID());
-    }
-  } catch (err) {
-    console.warn('Touch ID check error:', err);
-  }
-  return false;
-});
-
-ipcMain.handle('biometrics:prompt', async (_event, reason = 'Unlock locked note in texō') => {
-  try {
-    if (process.platform === 'darwin' && systemPreferences?.promptTouchID) {
-      await systemPreferences.promptTouchID(reason);
-      return { success: true };
-    }
-    return { success: false, error: 'Touch ID not supported on this platform' };
-  } catch (err) {
-    return { success: false, error: err?.message || 'Touch ID authentication failed' };
-  }
-});
+// Keys of locked notes, opened with Touch ID on the Mac
+const noteKeys = createNoteKeys({ safeStorage, systemPreferences, dir: () => app.getPath('userData') });
+ipcMain.handle('note-keys:has', (_event, id) => noteKeys.has(id));
+ipcMain.handle('note-keys:save', (_event, id, key) => noteKeys.save(id, key));
+ipcMain.handle('note-keys:read', (_event, id, reason) => noteKeys.read(id, reason));
+ipcMain.handle('note-keys:remove', (_event, id) => noteKeys.remove(id));
 
 // In-app seamless auto-updater for macOS and Windows
 ipcMain.handle('updater:install-update', async (_event, downloadUrl) => {

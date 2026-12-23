@@ -26,7 +26,7 @@ import { InNoteCanvas, DrawingToolType } from '../Drawing/InNoteCanvas';
 import { ImageMarkupModal } from '../Drawing/ImageMarkupModal';
 import { MathBlock, isLatexFormula } from '../../extensions/MathExtension';
 import { CustomCodeBlock } from '../../extensions/CodeBlockExtension';
-import { checkBiometricsAvailable, BiometricCheckResult } from '../../utils/biometrics';
+import { DeviceUnlock, getDeviceUnlock } from '../../utils/noteKeys';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ChecklistEditor } from './ChecklistEditor';
 import { isChecklistNote, hasRichNoteContent } from '../../utils/storage';
@@ -622,11 +622,16 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   const [showUnlockPassword, setShowUnlockPassword] = useState(false);
   const [unlockError, setUnlockError] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
-  const [editorBiometrics, setEditorBiometrics] = useState<BiometricCheckResult | null>(null);
+  const [deviceUnlock, setDeviceUnlock] = useState<DeviceUnlock | null>(null);
 
   useEffect(() => {
-    checkBiometricsAvailable().then((info) => setEditorBiometrics(info));
-  }, []);
+    let isCurrent = true;
+    setDeviceUnlock(null);
+    if (activeNote && isNoteLocked) getDeviceUnlock(activeNote.id).then((found) => isCurrent && setDeviceUnlock(found));
+    return () => {
+      isCurrent = false;
+    };
+  }, [activeNote?.id, isNoteLocked]);
 
   const handleEditorBiometricUnlock = async () => {
     if (!activeNote) return;
@@ -635,10 +640,10 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     try {
       const ok = await unlockNoteWithBiometrics(activeNote.id);
       if (!ok) {
-        setUnlockError('Biometric verification cancelled or not recognized.');
+        setUnlockError("That didn't work. Enter the note's password instead.");
       }
     } catch (_) {
-      setUnlockError('Biometric unlock failed');
+      setUnlockError("That didn't work. Enter the note's password instead.");
     } finally {
       setIsUnlocking(false);
     }
@@ -1028,6 +1033,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   }, [activeNote?.drawingStrokes]);
 
   const isUpdatingRef = useRef(false);
+  const missedEditRef = useRef(false);
   const editorLoadedNoteIdRef = useRef<string | null>(null);
   const activeNoteRef = useRef(activeNote);
   activeNoteRef.current = activeNote;
@@ -1158,7 +1164,12 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     onUpdate: ({ editor, transaction }) => {
       const currentNote = activeNoteRef.current;
       // Only process when document actually changed from real user edits on the loaded TipTap note
-      if (!currentNote || isUpdatingRef.current || !transaction.docChanged) return;
+      if (!currentNote || !transaction.docChanged) return;
+      if (isUpdatingRef.current) {
+        // Typed just as the text was being loaded: saved as soon as that's done
+        if (editor.isFocused) missedEditRef.current = true;
+        return;
+      }
       // CRITICAL: Never allow an unmounted/stale TipTap instance to overwrite a ChecklistEditor note
       if (isChecklistNote(currentNote) && !hasRichNoteContent(currentNote.content)) return;
       if (editorLoadedNoteIdRef.current !== currentNote.id) return;
@@ -1275,8 +1286,13 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
         } catch (_) { }
       }
 
+      missedEditRef.current = false;
       const timer = setTimeout(() => {
         isUpdatingRef.current = false;
+        if (missedEditRef.current) {
+          missedEditRef.current = false;
+          editor.emit('update', { editor, transaction: { docChanged: true } as any });
+        }
       }, 60);
       return () => {
         clearTimeout(timer);
@@ -1666,7 +1682,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
           </p>
 
           <form onSubmit={handleUnlockSubmit} className="w-full max-w-xs space-y-3">
-            {editorBiometrics?.isAvailable && (
+            {deviceUnlock && (
               <div>
                 <button
                   type="button"
@@ -1675,7 +1691,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
                   className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-amber-500/10 dark:bg-amber-400/10 border border-amber-500/30 dark:border-amber-400/30 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 flex items-center justify-center space-x-2 transition-all active:scale-[0.98] cursor-pointer shadow-xs mb-3"
                 >
                   <Fingerprint size={16} />
-                  <span>Unlock with {editorBiometrics.label}</span>
+                  <span>Unlock with {deviceUnlock.label}</span>
                 </button>
                 <div className="flex items-center my-2 text-[10px] text-[#6E8092] dark:text-[#8AA0B4]">
                   <div className="flex-1 h-px bg-[#DFD3C0] dark:bg-[#2C4054]" />
@@ -1948,7 +1964,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
                   }}
                   className="w-full flex items-center space-x-2 px-3 py-2 rounded-lg text-[#213A50] dark:text-[#E8EEF3] hover:bg-[#EBE2D3] dark:hover:bg-[#263747] font-medium transition-colors"
                 >
-                  <Edit3 size={14} className="text-apple-yellow" />
+                  <Edit3 size={14} className="text-[#395060] dark:text-[#7EAAD0]" />
                   <span>Annotate & Markup</span>
                 </button>
                 <button

@@ -1,6 +1,7 @@
 import { Note } from '../types/note';
 import { INITIAL_FOLDERS, INITIAL_NOTES, isWelcomeContent } from './storage';
 import { clearSyncState, getPurgedAt, getSyncBase, hasLocalChanges, setSyncUser } from './syncState';
+import { forgetOwnerVersions, moveOwnerVersions } from './noteHistory';
 import * as noteStore from './noteStore';
 import type { Space } from './noteStore';
 
@@ -80,6 +81,7 @@ export async function leaveAccount(userId: string): Promise<Space> {
   await noteStore.replaceLoaded({ owner: GUEST, space: guest, spaces: { [userId]: null, [GUEST]: null } });
   localStorage.removeItem(ASK_GUEST_KEY);
   clearSyncState(userId);
+  forgetOwnerVersions(userId).catch(() => {});
   return guest;
 }
 
@@ -115,6 +117,7 @@ export async function keepNotesWithoutAccount(userId: string, live: Space): Prom
   await noteStore.replaceLoaded({ owner: GUEST, space: next, spaces: { [userId]: null, [GUEST]: null } });
   localStorage.removeItem(ASK_GUEST_KEY);
   clearSyncState(userId);
+  moveOwnerVersions(userId, GUEST).catch(() => {});
   return next;
 }
 
@@ -130,6 +133,7 @@ export async function addGuestNotes(userId: string, live: Space): Promise<Space>
   const next = withGuestNotes(live, guest);
   await noteStore.replaceLoaded({ owner: userId, space: next, spaces: { [GUEST]: null } });
   localStorage.removeItem(ASK_GUEST_KEY);
+  moveOwnerVersions(GUEST, userId).catch(() => {});
   return next;
 }
 

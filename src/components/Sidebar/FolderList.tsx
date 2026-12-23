@@ -8,7 +8,6 @@ import {
   Trash,
   X,
   Check,
-  Sparkles,
   Pencil,
   ListTodo,
   Shapes,
@@ -18,8 +17,7 @@ import { CURRENT_VERSION } from '../../utils/updateChecker';
 import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
-import { isChecklistNote } from '../../utils/storage';
-import { isWhiteboardNote } from '../../utils/whiteboard';
+import { noteKind } from '../../utils/lockedNote';
 
 interface FolderListProps {
   onCheckUpdates?: () => void;
@@ -75,9 +73,9 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
   }, [contextMenu]);
 
   // Calculate note counts
-  const checklistsCount = notes.filter(n => !n.isTrash && isChecklistNote(n)).length;
-  const defaultNotesCount = notes.filter(n => !n.isTrash && !isChecklistNote(n) && !isWhiteboardNote(n)).length;
-  const whiteboardsCount = notes.filter(n => !n.isTrash && isWhiteboardNote(n)).length;
+  const checklistsCount = notes.filter(n => !n.isTrash && noteKind(n) === 'checklist').length;
+  const defaultNotesCount = notes.filter(n => !n.isTrash && noteKind(n) === 'note').length;
+  const whiteboardsCount = notes.filter(n => !n.isTrash && noteKind(n) === 'whiteboard').length;
   const trashCount = notes.filter(n => n.isTrash).length;
 
   const getFolderCount = (folderId: string) => {
@@ -531,16 +529,13 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
             onCheckUpdates?.();
           }}
           title="Check for software updates"
-          className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-[11px] text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40 transition-colors"
+          className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-[#4A5D6E] dark:text-[#A9BCCD] hover:text-[#1C2B36] dark:hover:text-[#E8EEF3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530] transition-colors"
         >
-          <span className="font-mono">v{CURRENT_VERSION}</span>
+          <span>texō {CURRENT_VERSION}</span>
           {hasUpdate ? (
-            <span className="flex items-center space-x-1 text-apple-yellow font-semibold">
-              <Sparkles size={12} className="animate-pulse" />
-              <span>Update Ready</span>
-            </span>
+            <span className="px-2 py-0.5 rounded-full bg-[#213A50] dark:bg-[#345A7D] text-white font-semibold">Update</span>
           ) : (
-            <span className="hover:underline">Check Updates</span>
+            <span>Check for updates</span>
           )}
         </button>
       </div>

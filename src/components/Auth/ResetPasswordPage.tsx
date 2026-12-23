@@ -3,11 +3,13 @@ import { createClient, SupabaseClient, User } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
 import { PasswordResetLink, SUPABASE_ANON_KEY, SUPABASE_URL } from '../../lib/supabase';
 import {
-  deriveKeyFromPassword,
+  derivePasswordLock,
   deriveKeyFromRecovery,
   isEncrypted,
-  lockNotesKey,
+  generateNotesKey,
+  lockWithPassword,
   LOST_KEY_RECORD,
+  MIN_PASSWORD_LENGTH,
   NotesKeyRecord,
   openNotesKey,
 } from '../../utils/crypto';
@@ -100,7 +102,7 @@ export const ResetPasswordPage: React.FC<{ link: PasswordResetLink | 'expired' }
     const client = clientRef.current;
     if (!account?.user.email || !client) return;
     setError(null);
-    if (password.length < 6) return setError('Use at least 6 characters for your password.');
+    if (password.length < MIN_PASSWORD_LENGTH) return setError(`Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`);
     if (password !== confirm) return setError("The two passwords don't match.");
 
     setIsBusy(true);
@@ -113,13 +115,13 @@ export const ResetPasswordPage: React.FC<{ link: PasswordResetLink | 'expired' }
         if (!notesKey) return setError("That isn't the recovery key for this account. Check it and try again.");
       }
 
-      const passwordKey = await deriveKeyFromPassword(password, user.email!);
+      const passwordKey = await derivePasswordLock(password, user.email!);
       // Nothing encrypted yet, so nothing can be lost by using a new key
-      if (!notesKey && !recovery && !hasLockedNotes) notesKey = passwordKey;
+      if (!notesKey && !recovery && !hasLockedNotes) notesKey = await generateNotesKey();
 
       // The new password and what it opens are saved in one request, so they can never disagree
       const data = notesKey
-        ? { texo_key: await lockNotesKey(notesKey, passwordKey) }
+        ? { texo_key: await lockWithPassword(notesKey, passwordKey) }
         : getKeyRecord(user)
         ? undefined
         : { texo_key: LOST_KEY_RECORD };

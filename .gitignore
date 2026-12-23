@@ -39,3 +39,6 @@ xcuserdata
 *.jks
 *.p12
 *_SIGNING*.txt
+
+# Screenshots from npm test
+test-results

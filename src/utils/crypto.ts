@@ -3,7 +3,12 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const ENCRYPTION_PREFIX = 'enc:v1:';
-const PBKDF2_ITERATIONS = 100_000;
+/** What accounts made before v0.4.5 use, and recovery keys (which are too random to guess anyway) */
+const EARLIER_ROUNDS = 100_000;
+/** For everything locked with a password from now on: guessing one takes six times as long */
+export const PASSWORD_ROUNDS = 600_000;
+/** For new account passwords. Shorter ones chosen earlier still work. */
+export const MIN_PASSWORD_LENGTH = 10;
 
 export function isEncrypted(text: string | null | undefined): boolean {
   return typeof text === 'string' && text.startsWith(ENCRYPTION_PREFIX);
@@ -12,7 +17,10 @@ export function isEncrypted(text: string | null | undefined): boolean {
 /**
  * Derives a 256-bit AES-GCM CryptoKey from the user's password and email/salt.
  */
-export async function deriveKeyFromPassword(password: string, saltString: string): Promise<CryptoKey> {
+export const deriveKeyFromPassword = (password: string, email: string): Promise<CryptoKey> =>
+  derivePasswordKey(password, email.toLowerCase().trim(), EARLIER_ROUNDS);
+
+export async function derivePasswordKey(password: string, saltString: string, rounds: number): Promise<CryptoKey> {
   const enc = new TextEncoder();
   const passwordKey = await window.crypto.subtle.importKey(
     'raw',
@@ -22,13 +30,13 @@ export async function deriveKeyFromPassword(password: string, saltString: string
     ['deriveKey', 'deriveBits']
   );
 
-  const salt = enc.encode(saltString.toLowerCase().trim());
+  const salt = enc.encode(saltString);
 
   return window.crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
       salt,
-      iterations: PBKDF2_ITERATIONS,
+      iterations: rounds,
       hash: 'SHA-256',
     },
     passwordKey,
@@ -70,6 +78,22 @@ export interface NotesKeyRecord {
   locked: string;
   /** Fingerprint of the notes key, to notice a device that holds a different one */
   id: string;
+  /** Rounds used to make the password's key; missing in earlier records */
+  rounds?: number;
+}
+
+/** New accounts get a random notes key, so the password can only be guessed through its slow record. */
+export async function generateNotesKey(): Promise<CryptoKey> {
+  return window.crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']);
+}
+
+/** The key made from a password that opens a record (or that a new record is locked with). */
+export const derivePasswordLock = (password: string, email: string, record?: NotesKeyRecord | null): Promise<CryptoKey> =>
+  derivePasswordKey(password, email.toLowerCase().trim(), record ? record.rounds ?? EARLIER_ROUNDS : PASSWORD_ROUNDS);
+
+/** Locks the notes key with a password. `passwordLock` comes from derivePasswordLock without a record. */
+export async function lockWithPassword(notesKey: CryptoKey, passwordLock: CryptoKey): Promise<NotesKeyRecord> {
+  return { ...(await lockNotesKey(notesKey, passwordLock)), rounds: PASSWORD_ROUNDS };
 }
 
 export async function getKeyId(key: CryptoKey): Promise<string> {
@@ -188,16 +212,15 @@ export const isUnreadableText = (text: string | undefined): boolean =>
   (text || '').replace(/<[^>]*>/g, '').trim() === UNREADABLE_TEXT;
 
 // Byte conversion helpers
-function bytesToBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
-    binary += String.fromCharCode(bytes[i]);
+export function bytesToBase64(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    parts.push(String.fromCharCode(...bytes.subarray(i, i + 0x8000)));
   }
-  return window.btoa(binary);
+  return window.btoa(parts.join(''));
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+export function base64ToBytes(base64: string): Uint8Array {
   const binary = window.atob(base64);
   const len = binary.length;
   const bytes = new Uint8Array(len);

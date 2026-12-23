@@ -15,6 +15,7 @@ import {
   LockKeyholeOpen,
   KeyRound,
   Share2,
+  History,
   ListTodo,
   BookmarkPlus,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { useAuth } from '../../store/AuthContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { TexoMark } from '../common/TexoMark';
 import { NoteMenu } from './NoteMenu';
+import { VersionHistoryModal } from '../common/VersionHistoryModal';
 import { LockNoteModal } from '../common/LockNoteModal';
 import { isWhiteboardNote } from '../../utils/whiteboard';
 import { ShareNoteModal } from '../Share/ShareNoteModal';
@@ -120,6 +122,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   // Inside a note on a phone, every action lives in the NoteMenu instead of a row of icons
   const inMobileNote = mobileView === 'editor';
   const hideInMobileNote = inMobileNote ? 'max-md:hidden' : '';
+
+  const isStillLocked = Boolean(activeNote?.isLocked && !unlockedNoteIds.has(activeNote.id));
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
 
   const openLockModal = (mode: 'lock' | 'unlock' | 'remove') => {
     setLockModalMode(mode);
@@ -302,12 +307,28 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             type="button"
             onClick={() => {
               triggerHaptic();
-              setIsShareModalOpen(true);
+              if (isStillLocked) openLockModal('unlock');
+              else setIsShareModalOpen(true);
             }}
             title="Share read-only public web link"
             className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
           >
             <Share2 size={17} />
+          </button>
+        )}
+
+        {/* Earlier versions */}
+        {activeNote && !activeNote.isTrash && !isSharedPreview && !isStillLocked && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              setIsHistoryOpen(true);
+            }}
+            title="Version history"
+            className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+          >
+            <History size={17} />
           </button>
         )}
 
@@ -461,7 +482,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                 : 'Sync problem'
             }
             hasSyncProblem={Boolean(user) && syncStatus === 'error'}
-            onShare={() => setIsShareModalOpen(true)}
+            onShare={() => (isStillLocked ? openLockModal('unlock') : setIsShareModalOpen(true))}
+            onHistory={() => setIsHistoryOpen(true)}
             onExport={(format) => exportCurrentNote(format, activeNote)}
             onLock={() => openLockModal(activeNote.isLocked ? 'unlock' : 'lock')}
             onRelock={() => relockNote(activeNote.id)}
@@ -526,6 +548,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           return await removeNotePassword(activeNote.id, pwd);
         }}
       />
+
+      <VersionHistoryModal isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} note={activeNote} />
 
       {/* Public Read-Only Share Modal */}
       <ShareNoteModal

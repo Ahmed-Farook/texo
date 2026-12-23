@@ -23,6 +23,7 @@ import { RecoveryKeyRow } from './RecoveryKeyRow';
 import { SharedLinksRow } from './SharedLinksRow';
 import { MobilePageHeader } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
+import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
 import { hasWidgets } from '../../utils/widgetSync';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
 
@@ -89,8 +90,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
     setSuccessMsg(null);
-    if (newPassword.length < 6) {
-      setErrorMsg('New password must be at least 6 characters.');
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      setErrorMsg(`Use at least ${MIN_PASSWORD_LENGTH} characters. A few random words work well.`);
       return;
     }
     if (newPassword !== confirmNewPassword) {
@@ -140,12 +141,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const updateText = isCheckingUpdates
     ? 'Checking for updates...'
     : hasUpdate
-    ? 'A new version is ready to install'
+    ? `Version ${updateInfo?.latestVersion} is ready to install`
     : updateError
     ? "Couldn't check for updates"
     : updateInfo
     ? "You're on the latest version"
-    : 'Updates have not been checked yet';
+    : "Updates haven't been checked yet";
 
   // A phone page has room for bigger text and touch targets than the window
   const row = isPage ? `${rowClass} !text-sm !font-medium min-h-[52px]` : rowClass;
@@ -242,9 +243,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <SectionTitle>Updates</SectionTitle>
         <div className={cardClass}>
           <div className="px-3.5 py-3 flex items-center justify-between gap-3">
-            <div className="min-w-0 text-xs">
-              <p className="font-semibold">texō v{CURRENT_VERSION}</p>
-              <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4]">{updateText}</p>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">texō {CURRENT_VERSION}</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-[#4A5D6E] dark:text-[#A9BCCD]">{updateText}</p>
             </div>
             <button
               type="button"
@@ -254,9 +255,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 if (hasUpdate) onOpenUpdate();
                 else onCheckUpdates();
               }}
-              className="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-xs font-semibold active:scale-95 transition-transform disabled:opacity-50"
+              className="shrink-0 h-9 flex items-center gap-1.5 px-4 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
             >
-              {!hasUpdate && <RefreshCw size={12} className={isCheckingUpdates ? 'animate-spin' : ''} />}
+              {!hasUpdate && <RefreshCw size={14} className={isCheckingUpdates ? 'animate-spin' : ''} />}
               {hasUpdate ? 'Update' : 'Check'}
             </button>
           </div>
@@ -332,7 +333,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     required
                     autoComplete="new-password"
                     aria-label="New password"
-                    placeholder="New password (min 6 characters)"
+                    placeholder={`New password (at least ${MIN_PASSWORD_LENGTH} characters)`}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     className={input}
