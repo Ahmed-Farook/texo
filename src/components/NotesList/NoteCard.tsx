@@ -7,6 +7,19 @@ import { triggerHaptic } from '../../utils/haptics';
 import { isWhiteboardNote } from '../../utils/whiteboard';
 import { isChecklistNote } from '../../utils/storage';
 
+const PHONE_PREVIEW_LENGTH = 32;
+
+/** The first few words, so the phone list stays easy to scan */
+const shortPreview = (text: string): string => {
+  const clean = text.trim().replace(/\s+/g, ' ');
+  if (clean.length <= PHONE_PREVIEW_LENGTH) return clean;
+  const cut = clean.slice(0, PHONE_PREVIEW_LENGTH + 1);
+  const lastSpace = cut.lastIndexOf(' ');
+  // One very long word (a link, or a language without spaces) is cut where it is
+  const short = lastSpace > PHONE_PREVIEW_LENGTH / 2 ? cut.slice(0, lastSpace) : Array.from(cut).slice(0, -1).join('');
+  return `${short.replace(/[\s.,;:!?…-]+$/, '')}…`;
+};
+
 interface NoteCardProps {
   note: Note;
   isSelected: boolean;
@@ -351,7 +364,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
             enterSelectionMode(note.id);
           }
         }}
-        className={`group relative px-2 md:px-3 py-3 md:py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
+        className={`group relative px-2 md:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
           isSelectionMode
             ? isChecked
               ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-xs text-neutral-900 dark:text-[#E8EEF3]'
@@ -375,7 +388,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
       )}
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-1 md:mb-0.5">
+        <div className="flex items-center justify-between mb-[7px] md:mb-0.5">
           <div className="flex items-center space-x-1.5 min-w-0 pr-2">
             {isWhiteboardNote(note) && (
               <Shapes size={13} aria-label="Whiteboard" className="shrink-0 opacity-70" />
@@ -391,7 +404,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
               />
             )}
             <h4
-              className={`font-semibold text-base leading-6 md:text-xs md:leading-snug truncate ${
+              className={`font-semibold text-sm leading-5 md:text-xs md:leading-snug truncate ${
                 !isSelectionMode && isSelected ? 'text-white' : 'text-[#1C2B36] dark:text-[#E8EEF3]'
               }`}
             >
@@ -465,7 +478,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
           </div>
         </div>
 
-        <div className="flex items-baseline md:space-x-1.5 text-[13px] leading-[18px] md:text-[11px] md:leading-4 overflow-hidden">
+        <div className="flex items-baseline md:space-x-1.5 text-xs md:text-[11px] overflow-hidden">
           <span
             className={`hidden md:inline shrink-0 font-normal ${
               !isSelectionMode && isSelected
@@ -494,7 +507,13 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
                   return `✓ ${completedTasks}/${totalTasks} completed`;
                 }
               }
-              return note.plainTextPreview || 'No additional text';
+              if (!note.plainTextPreview) return 'No additional text';
+              return (
+                <>
+                  <span className="md:hidden">{shortPreview(note.plainTextPreview)}</span>
+                  <span className="hidden md:inline">{note.plainTextPreview}</span>
+                </>
+              );
             })()}
           </span>
         </div>
