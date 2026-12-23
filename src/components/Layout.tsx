@@ -22,6 +22,8 @@ import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 
 // Matches Tailwind's md breakpoint, where the desktop layout starts
 const desktopQuery = window.matchMedia('(min-width: 768px)');
+// Sections with a place of their own in the phone's bottom bar; anything else is a folder
+const SECTION_IDS = ['default', 'checklists', 'whiteboards'];
 const isDesktopWidth = () => desktopQuery.matches;
 const onWidthChange = (callback: () => void) => {
   desktopQuery.addEventListener('change', callback);
@@ -231,10 +233,10 @@ export const Layout: React.FC = () => {
           return;
         }
 
-        // 4b. From Folders or Settings, go back to the notes
+        // 4b. From Folders go to Notes, from Settings to the list that was open
         if (mobilePageRef.current !== 'list') {
           if (mobilePageRef.current === 'folders' && foldersBackRef.current?.()) return;
-          if (selectedFolderIdRef.current === 'trash') setSelectedFolderId('default');
+          if (mobilePageRef.current === 'folders' && !SECTION_IDS.includes(selectedFolderIdRef.current)) setSelectedFolderId('default');
           setMobilePage('list');
           return;
         }
@@ -245,8 +247,8 @@ export const Layout: React.FC = () => {
           return;
         }
 
-        // 6. Recently Deleted opens from Folders; other folders go back to the main Notes section
-        if (selectedFolderIdRef.current === 'trash') {
+        // 6. Folders and Recently Deleted open from Folders; other sections go back to Notes
+        if (!SECTION_IDS.includes(selectedFolderIdRef.current)) {
           setMobilePage('folders');
           return;
         }
@@ -354,10 +356,12 @@ export const Layout: React.FC = () => {
     },
   };
 
+  const isFolderOpen = !SECTION_IDS.includes(selectedFolderId);
+
   const activeTab: MobileTab | null =
     mobilePage === 'settings'
       ? null
-      : mobilePage === 'folders' || selectedFolderId === 'trash'
+      : mobilePage === 'folders' || isFolderOpen
       ? 'folders'
       : selectedFolderId === 'checklists'
       ? 'checklists'
@@ -377,7 +381,7 @@ export const Layout: React.FC = () => {
 
   // A note goes in the folder that's open, or in Notes when none is
   const createFromBar = (kind: NewItemKind) => {
-    const isInFolder = activeTab === 'notes';
+    const isInFolder = mobilePage === 'list' && isFolderOpen && selectedFolderId !== 'trash';
     setSearchQuery('');
     setStartDrawing(kind === 'drawing');
     createNote(kind === 'checklist' ? 'checklists' : kind === 'whiteboard' ? 'whiteboards' : isInFolder ? undefined : 'default');

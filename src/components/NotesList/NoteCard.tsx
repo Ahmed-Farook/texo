@@ -351,7 +351,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
             enterSelectionMode(note.id);
           }
         }}
-        className={`group relative px-2 md:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
+        className={`group relative px-2 md:px-3 py-3 md:py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
           isSelectionMode
             ? isChecked
               ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-xs text-neutral-900 dark:text-[#E8EEF3]'
@@ -375,7 +375,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
       )}
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-[7px] md:mb-0.5">
+        <div className="flex items-center justify-between mb-1 md:mb-0.5">
           <div className="flex items-center space-x-1.5 min-w-0 pr-2">
             {isWhiteboardNote(note) && (
               <Shapes size={13} aria-label="Whiteboard" className="shrink-0 opacity-70" />
@@ -391,7 +391,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
               />
             )}
             <h4
-              className={`font-semibold text-sm leading-5 md:text-xs md:leading-snug truncate ${
+              className={`font-semibold text-base leading-6 md:text-xs md:leading-snug truncate ${
                 !isSelectionMode && isSelected ? 'text-white' : 'text-[#1C2B36] dark:text-[#E8EEF3]'
               }`}
             >
@@ -453,12 +453,21 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
                 />
               </button>
             )}
+
+            {/* On phones the time sits here, away from the preview */}
+            <span
+              className={`md:hidden pl-1 text-xs whitespace-nowrap ${
+                !isSelectionMode && isSelected ? 'text-white/70' : 'text-[#5A6E82] dark:text-[#8AA0B4]'
+              }`}
+            >
+              {formatListDate(note.updatedAt)}
+            </span>
           </div>
         </div>
 
-        <div className="flex items-baseline space-x-1.5 text-xs md:text-[11px] overflow-hidden">
+        <div className="flex items-baseline md:space-x-1.5 text-[13px] leading-[18px] md:text-[11px] md:leading-4 overflow-hidden">
           <span
-            className={`shrink-0 font-normal ${
+            className={`hidden md:inline shrink-0 font-normal ${
               !isSelectionMode && isSelected
                 ? 'text-white/70'
                 : 'text-[#6E7E8E] dark:text-[#8299AD]'

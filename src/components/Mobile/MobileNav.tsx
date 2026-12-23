@@ -19,6 +19,45 @@ interface MobileNavProps {
 
 const HOLD_MS = 380;
 
+type NavIcon = React.FC<{ size: number }>;
+
+// Solid versions of the tab icons. Details are cut out in the bar's own color.
+const solid = (children: React.ReactNode): NavIcon => ({ size }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+const cutout = 'fill-none stroke-[#F7F2EA] dark:stroke-[#131B24]';
+
+const solidIcons: Record<MobileTab, NavIcon> = {
+  notes: solid(
+    <>
+      <path d="M6 2h8.5L20 7.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />
+      <path className={cutout} d="M8 9h3M8 13h8M8 17h8" />
+    </>
+  ),
+  checklists: solid(
+    <>
+      <rect x="3" y="4" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <path className={cutout} strokeWidth={1.75} d="m4.6 17.6 1.4 1.4 2.5-2.7" />
+      <path strokeWidth={2.75} d="M14.5 7.5H21M14.5 17.5H21" />
+    </>
+  ),
+  whiteboards: ({ size }) => <Shapes size={size} fill="currentColor" />,
+  folders: ({ size }) => <Folder size={size} fill="currentColor" />,
+};
+
 const menuItems = [
   { kind: 'note', label: 'Note', Icon: FileText },
   { kind: 'checklist', label: 'Checklist', Icon: ListTodo },
@@ -56,6 +95,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
 
   const tab = (id: MobileTab, label: string, Icon: typeof Folder) => {
     const isActive = active === id;
+    const SolidIcon = solidIcons[id];
     return (
       <button
         type="button"
@@ -69,12 +109,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           isActive ? 'text-apple-yellow dark:text-[#A8CEF0]' : 'text-[#5A6E82] dark:text-[#8AA0B4]'
         }`}
       >
-        <span
-          className={`relative w-12 h-7 rounded-full flex items-center justify-center transition-colors ${
-            isActive ? 'bg-[#E5DCCB] dark:bg-[#254260]' : ''
-          }`}
-        >
-          <Icon size={20} strokeWidth={isActive ? 2.25 : 1.9} />
+        <span className="h-7 flex items-center justify-center">
+          {isActive ? <SolidIcon size={22} /> : <Icon size={22} strokeWidth={1.9} />}
         </span>
         <span className={`text-[11px] leading-none ${isActive ? 'font-semibold' : 'font-medium'}`}>{label}</span>
       </button>

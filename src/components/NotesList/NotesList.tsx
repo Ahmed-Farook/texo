@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Search,
   X,
@@ -31,9 +31,9 @@ interface NotesListProps {
   onCheckUpdates?: () => void;
   hasUpdate?: boolean;
   updateInfo?: UpdateInfo | null;
-  /** The phone layout: big title, search and folder chips instead of the compact desktop header */
+  /** The phone layout: big title and search instead of the compact desktop header */
   isMobile?: boolean;
-  /** Phone only: leaves Recently Deleted */
+  /** Phone only: leaves a folder or Recently Deleted */
   onBackToFolders?: () => void;
   /** Phone only */
   onOpenSettings?: () => void;
@@ -105,14 +105,8 @@ export const NotesList: React.FC<NotesListProps> = ({
   const isTrash = selectedFolderId === 'trash';
   const isSearching = searchQuery.trim().length > 0;
   const itemName = isSearching ? 'result' : isChecklists ? 'checklist' : isWhiteboards ? 'whiteboard' : 'note';
-  const chipFolders = folders.filter(
-    (f) => f?.name?.trim() && f.id !== 'default' && f.id !== 'checklists' && f.id !== 'trash'
-  );
-  const showFolderChips = isMobile && !isSearching && !isChecklists && !isWhiteboards && !isTrash && chipFolders.length > 0;
-  const activeChipRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    activeChipRef.current?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [selectedFolderId, showFolderChips]);
+  // On phones a folder is a page of its own, opened from Folders
+  const openFolder = isMobile ? folders.find((f) => f.id === selectedFolderId && f.id !== 'default') : undefined;
 
   const allSelected = filteredNotes.length > 0 && selectedNoteIds.length === filteredNotes.length;
 
@@ -148,10 +142,10 @@ export const NotesList: React.FC<NotesListProps> = ({
         </div>
       ) : isMobile ? (
         <MobilePageHeader
-          title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : isWhiteboards ? 'Whiteboards' : 'Notes'}
-          subtitle={`${filteredNotes.length} ${itemName}${filteredNotes.length === 1 ? '' : 's'}`}
+          title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : isWhiteboards ? 'Whiteboards' : openFolder?.name || 'Notes'}
+          subtitle={isSearching ? `${filteredNotes.length} ${itemName}${filteredNotes.length === 1 ? '' : 's'}` : undefined}
           leading={
-            isTrash && (
+            (isTrash || openFolder) && (
               <button
                 type="button"
                 onClick={onBackToFolders}
@@ -163,7 +157,8 @@ export const NotesList: React.FC<NotesListProps> = ({
             )
           }
         >
-          {filteredNotes.length > 0 && (
+          {/* Elsewhere, holding a note starts selecting */}
+          {isTrash && filteredNotes.length > 0 && (
             <button
               type="button"
               onClick={() => {
@@ -175,32 +170,35 @@ export const NotesList: React.FC<NotesListProps> = ({
               Select
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic();
-              if (user) syncWithCloud(true, true);
-              openAuthModal();
-            }}
-            aria-label={user ? `Account and sync, ${syncStatus}` : 'Sign in to sync'}
-            className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
-          >
-            {user ? <Cloud size={21} /> : <CloudOff size={21} />}
-            {user && (
-              <span
-                className={`absolute top-2 right-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#F6EFE4] dark:ring-[#16202A] ${
-                  syncStatus === 'syncing'
-                    ? 'bg-amber-500 animate-pulse'
-                    : syncStatus === 'error'
-                    ? 'bg-red-500'
-                    : syncStatus === 'offline'
-                    ? 'bg-neutral-400'
-                    : 'bg-emerald-500'
-                }`}
-              />
-            )}
-          </button>
-          {onOpenSettings && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
+          {/* Left out in Recently Deleted so its title fits */}
+          {!isTrash && (
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic();
+                if (user) syncWithCloud(true, true);
+                openAuthModal();
+              }}
+              aria-label={user ? `Account and sync, ${syncStatus}` : 'Sign in to sync'}
+              className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
+            >
+              {user ? <Cloud size={21} /> : <CloudOff size={21} />}
+              {user && (
+                <span
+                  className={`absolute top-2 right-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#F6EFE4] dark:ring-[#16202A] ${
+                    syncStatus === 'syncing'
+                      ? 'bg-amber-500 animate-pulse'
+                      : syncStatus === 'error'
+                      ? 'bg-red-500'
+                      : syncStatus === 'offline'
+                      ? 'bg-neutral-400'
+                      : 'bg-emerald-500'
+                  }`}
+                />
+              )}
+            </button>
+          )}
+          {!isTrash && onOpenSettings && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
         </MobilePageHeader>
       ) : (
         <div className="h-10 px-3.5 flex items-center justify-between border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/90 dark:bg-[#131B24]/90 backdrop-blur-md shrink-0">
@@ -227,7 +225,7 @@ export const NotesList: React.FC<NotesListProps> = ({
           <Search size={isMobile ? 17 : 14} className={`absolute ${isMobile ? 'left-3' : 'left-2.5'} text-[#5A6E82] dark:text-[#8AA0B4] pointer-events-none`} />
           <input
             type="text"
-            placeholder="Search all notes..."
+            placeholder={isMobile ? 'Search' : 'Search all notes...'}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className={`w-full ${isMobile ? 'h-11 pl-10 pr-11 text-base rounded-xl' : 'pl-8 pr-7 py-1 text-xs rounded-md'} bg-[#EFE7D8]/80 dark:bg-[#1C2733] border border-[#DFD3C0]/70 dark:border-[#223344] focus:border-[#213A50] dark:focus:border-[#4B708B] text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/75 dark:placeholder-[#8AA0B4]/70 outline-none focus:outline-none focus:ring-0 transition-colors duration-150`}
@@ -243,33 +241,6 @@ export const NotesList: React.FC<NotesListProps> = ({
           )}
         </div>
       </div>
-
-      {showFolderChips && !isSelectionMode && (
-        <div className="px-4 pb-3 flex gap-2 overflow-x-auto no-scrollbar shrink-0">
-          {[{ id: 'default', name: 'All' }, ...chipFolders].map((f) => {
-            const isActive = selectedFolderId === f.id;
-            return (
-              <button
-                key={f.id}
-                ref={isActive ? activeChipRef : undefined}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => {
-                  triggerHaptic();
-                  setSelectedFolderId(f.id);
-                }}
-                className={`h-8 px-3 rounded-full text-[13px] font-medium whitespace-nowrap max-w-[180px] truncate shrink-0 border transition-colors ${
-                  isActive
-                    ? 'bg-apple-yellow border-apple-yellow dark:bg-[#345A7D] dark:border-[#345A7D] text-white'
-                    : 'bg-[#FAF6EF] dark:bg-[#1C2733] border-[#DFD3C0] dark:border-[#263747] text-[#3B4D5E] dark:text-[#CBD8E3]'
-                }`}
-              >
-                {f.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
 
       {/* 7-day auto-purge notice in Recently Deleted */}
       {selectedFolderId === 'trash' && (
@@ -342,11 +313,11 @@ export const NotesList: React.FC<NotesListProps> = ({
             ))}
           </div>
         ) : (
-          <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
+          <div className={isMobile ? 'space-y-5' : 'space-y-3'}>
             {/* Pinned Section */}
             {pinnedNotes.length > 0 && (
               <div className="space-y-1">
-                <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                <div className="px-2 text-[13px] leading-4 md:text-[11px] font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] md:uppercase md:tracking-wider">
                   Pinned
                 </div>
                 <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
@@ -378,10 +349,10 @@ export const NotesList: React.FC<NotesListProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
+                <div className={isMobile ? 'space-y-5' : 'space-y-3'}>
                   {notesByBucket.map(group => (
                     <div key={group.bucket} className="space-y-1">
-                      <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                      <div className="px-2 text-[13px] leading-4 md:text-[11px] font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] md:uppercase md:tracking-wider">
                         {group.bucket}
                       </div>
                       <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
