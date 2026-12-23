@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
+import { RecoveryKeyRow } from './RecoveryKeyRow';
+import { SharedLinksRow } from './SharedLinksRow';
 import { MobilePageHeader } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
 import { hasWidgets } from '../../utils/widgetSync';
@@ -355,6 +357,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
 
+            <RecoveryKeyRow rowClass={row} />
+            <SharedLinksRow rowClass={row} />
+
             {!isConfirmingDelete ? (
               <button
                 type="button"
@@ -373,7 +378,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
                 <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
                 <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
-                  This will permanently delete all your encrypted notes and folders from the cloud server and sign
+                  This will permanently delete all your encrypted notes, folders and shared links from the cloud and sign
                   you out. Notes already on this device stay here. This action cannot be undone.
                 </p>
                 <div className="flex items-center space-x-2 pt-1">

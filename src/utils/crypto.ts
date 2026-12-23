@@ -1,5 +1,6 @@
 // Web Crypto API Zero-Knowledge End-to-End Encryption (E2EE)
 // Uses PBKDF2 (SHA-256) for Key Derivation and AES-GCM (256-bit) for Encryption
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 const ENCRYPTION_PREFIX = 'enc:v1:';
 const PBKDF2_ITERATIONS = 100_000;
@@ -88,6 +89,42 @@ export async function openNotesKey(record: NotesKeyRecord, passwordKey: CryptoKe
   } catch (_) {
     return null;
   }
+}
+
+/**
+ * After a forgotten password is reset without anything that opens the notes, an account without a
+ * record gets this one. It opens with nothing, so no device mistakes the new password's key for the
+ * notes key. A device that still holds the real key replaces it (see AuthContext).
+ */
+export const LOST_KEY_RECORD: NotesKeyRecord = { locked: 'reset', id: 'reset' };
+
+const RECOVERY_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'; // 32 characters, none easily confused
+
+/** A random key like "K7QXM-..." (25 characters, 125 bits) that opens the notes if the password is forgotten. */
+export function generateRecoveryKey(): string {
+  const bytes = window.crypto.getRandomValues(new Uint8Array(25));
+  const chars = Array.from(bytes, (b) => RECOVERY_ALPHABET[b % 32]).join('');
+  return chars.match(/.{5}/g)!.join('-');
+}
+
+/** Null if the text can't be a recovery key. Spaces, dashes and small letters don't matter. */
+export async function deriveKeyFromRecovery(text: string, email: string): Promise<CryptoKey | null> {
+  const clean = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return clean.length === 25 ? deriveKeyFromPassword(clean, email) : null;
+}
+
+/** Whether a key opens this account's notes: 'none' when there are no encrypted notes to check against. */
+export async function keyOpensNotes(client: SupabaseClient, key: CryptoKey): Promise<'yes' | 'no' | 'none'> {
+  const { data, error } = await client
+    .from('notes')
+    .select('content')
+    .order('updated_at', { ascending: false })
+    .limit(50);
+  if (error) throw error;
+  const locked = (data || []).map((r) => r.content as string).filter(isEncrypted);
+  if (locked.length === 0) return 'none';
+  const opens = await Promise.all(locked.map((c) => decryptText(c, key).then(() => true, () => false)));
+  return opens.includes(true) ? 'yes' : 'no';
 }
 
 /**

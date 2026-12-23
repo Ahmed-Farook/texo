@@ -27,14 +27,20 @@ export const AuthModal: React.FC = () => {
     signOut,
     isKeyUnlocked,
     unlockWithPassword,
+    continueWithoutOldNotes,
+    sendPasswordReset,
+    hasRecoveryKey,
     syncStatus,
   } = useAuth();
   const { syncWithCloud, syncBeforeSignOut, removeAccountNotes, unreadableCount, unreadableFolderCount, openWithEarlierPassword } = useNotes();
   const [isManualSyncing, setIsManualSyncing] = useState(false);
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [unlockPassword, setUnlockPassword] = useState('');
+  // The current password is known, but it doesn't open the notes: only then can they be left behind
+  const [needsEarlier, setNeedsEarlier] = useState(false);
+  const [isConfirmingWithout, setIsConfirmingWithout] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [signOutWarning, setSignOutWarning] = useState<{ unsynced: number } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -47,13 +53,66 @@ export const AuthModal: React.FC = () => {
     if (!unlockPassword.trim()) return;
     setIsLoading(true);
     setErrorMsg(null);
-    const ok = await unlockWithPassword(unlockPassword);
+    setSuccessMsg(null);
+    const result = await unlockWithPassword(unlockPassword);
+    setIsLoading(false);
+    if (result === 'offline') {
+      setErrorMsg("Couldn't reach the cloud. Check your connection and try again.");
+      return;
+    }
+    if (result === 'wrong') {
+      setErrorMsg("That doesn't open your notes. Check it and try again.");
+      return;
+    }
+    setUnlockPassword('');
+    if (result === 'needs-current') {
+      setSuccessMsg('That opens your notes. Enter your current password first, then enter it once more.');
+    } else if (result === 'needs-earlier') {
+      setNeedsEarlier(true);
+    } else {
+      setNeedsEarlier(false);
+      setIsConfirmingWithout(false);
+      setSuccessMsg('Your notes are open.');
+    }
+  };
+
+  const handleContinueWithout = async () => {
+    triggerHaptic();
+    setIsLoading(true);
+    setErrorMsg(null);
+    const ok = await continueWithoutOldNotes();
     setIsLoading(false);
     if (!ok) {
-      setErrorMsg("That password doesn't open your notes. If you changed it recently, try the earlier one.");
-    } else {
-      setUnlockPassword('');
-      setSuccessMsg('Notes unlocked successfully!');
+      setErrorMsg("Couldn't reach the cloud, so nothing has changed. Try again.");
+      return;
+    }
+    setNeedsEarlier(false);
+    setIsConfirmingWithout(false);
+    setUnlockPassword('');
+  };
+
+  const handleForgot = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+    triggerHaptic();
+    setIsLoading(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const { error } = await sendPasswordReset(email.trim());
+      if (error) {
+        setErrorMsg(
+          error.status === 429
+            ? 'Too many emails were sent. Wait a while, then try again.'
+            : "Couldn't send the email. Check your connection and try again."
+        );
+      } else {
+        setSuccessMsg(
+          `If ${email.trim()} has a texō account, an email with a reset link is on its way. Check your spam folder too.`
+        );
+      }
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -107,6 +166,8 @@ export const AuthModal: React.FC = () => {
           setErrorMsg(error.message);
         } else if (!locked) {
           closeAuthModal();
+        } else {
+          setNeedsEarlier(true);
         }
       } else {
         const { error, needsEmailConfirmation } = await signUp(email.trim(), password);
@@ -147,6 +208,8 @@ export const AuthModal: React.FC = () => {
       await signOut();
       await removeAccountNotes();
       setSignOutWarning(null);
+      setNeedsEarlier(false);
+      setIsConfirmingWithout(false);
       closeAuthModal();
     } finally {
       setIsLoading(false);
@@ -261,13 +324,17 @@ export const AuthModal: React.FC = () => {
                         <span>Unlock Encrypted Notes</span>
                       </div>
                       <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
-                        Enter your password to open your notes. If that doesn't work, use the one you had before you last changed it.
+                        {needsEarlier
+                          ? 'Your new password works, but your notes are still locked. Enter your recovery key or an earlier password. If texō was signed in on another device, signing in there also unlocks them.'
+                          : 'Enter your password to open your notes.'}
                       </p>
                       <form onSubmit={handleUnlock} className="space-y-2 pt-1">
                         <input
                           type="password"
                           required
-                          placeholder="Password"
+                          autoComplete="off"
+                          aria-label={needsEarlier ? 'Recovery key or earlier password' : 'Password'}
+                          placeholder={needsEarlier ? 'Recovery key or earlier password' : 'Password'}
                           value={unlockPassword}
                           onChange={(e) => setUnlockPassword(e.target.value)}
                           className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
@@ -280,6 +347,41 @@ export const AuthModal: React.FC = () => {
                           {isLoading ? 'Unlocking...' : 'Unlock Notes'}
                         </button>
                       </form>
+                      {needsEarlier &&
+                        (isConfirmingWithout ? (
+                          <div className="pt-1 space-y-2">
+                            <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
+                              New notes will sync normally. Your old ones stay locked in the cloud, and you can still
+                              open them later with your recovery key or an earlier password.
+                            </p>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                disabled={isLoading}
+                                onClick={() => setIsConfirmingWithout(false)}
+                                className="flex-1 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-xs font-semibold"
+                              >
+                                Go back
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isLoading}
+                                onClick={handleContinueWithout}
+                                className="flex-1 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-xs font-semibold disabled:opacity-50"
+                              >
+                                Continue
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setIsConfirmingWithout(true)}
+                            className="w-full py-1.5 text-xs font-medium text-amber-800 dark:text-amber-200 underline underline-offset-2"
+                          >
+                            Continue without my old notes
+                          </button>
+                        ))}
                     </div>
                   )}
                 </div>
@@ -293,14 +395,14 @@ export const AuthModal: React.FC = () => {
                     </p>
                     <p className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-relaxed">
                       {unreadable === 1 ? 'It was' : 'They were'} saved with a different password. Enter an earlier
-                      password for this account to get {unreadable === 1 ? 'it' : 'them'} back.
+                      password or your recovery key to get {unreadable === 1 ? 'it' : 'them'} back.
                     </p>
                     <input
                       type="password"
                       required
                       autoComplete="off"
-                      aria-label="Earlier password"
-                      placeholder="Earlier password"
+                      aria-label="Earlier password or recovery key"
+                      placeholder="Earlier password or recovery key"
                       value={unlockPassword}
                       onChange={(e) => setUnlockPassword(e.target.value)}
                       className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
@@ -333,7 +435,11 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              <p className="text-[11px] text-neutral-400">Password and account deletion are in Settings.</p>
+              <p className="text-[11px] text-neutral-400">
+                {isKeyUnlocked && !hasRecoveryKey
+                  ? 'Create a recovery key in Settings, so you never lose your notes if you forget your password.'
+                  : 'Password, recovery key and account deletion are in Settings.'}
+              </p>
 
               {signOutWarning ? (
                 <div role="alert" className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 space-y-2.5 text-left">
@@ -389,15 +495,17 @@ export const AuthModal: React.FC = () => {
                   <TexoLogo size={36} />
                 </div>
                 <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
-                  {mode === 'signin' ? 'Sign in to texō' : 'Create Free Sync Account'}
+                  {mode === 'forgot' ? 'Reset your password' : mode === 'signin' ? 'Sign in to texō' : 'Create Free Sync Account'}
                 </h4>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Instant real-time sync between your Mac, Android, and Web devices.
+                  {mode === 'forgot'
+                    ? "We'll email you a link to choose a new one."
+                    : 'Instant real-time sync between your Mac, Android, and Web devices.'}
                 </p>
               </div>
 
               {/* Mode Tabs */}
-              <div className="flex bg-neutral-100 dark:bg-neutral-800 p-0.5 rounded-lg text-xs">
+              <div className={`${mode === 'forgot' ? 'hidden' : 'flex'} bg-neutral-100 dark:bg-neutral-800 p-0.5 rounded-lg text-xs`}>
                 <button
                   type="button"
                   onClick={() => {
@@ -446,7 +554,7 @@ export const AuthModal: React.FC = () => {
               )}
 
               {/* Form */}
-              <form onSubmit={handleSubmit} className="space-y-3">
+              <form onSubmit={mode === 'forgot' ? handleForgot : handleSubmit} className="space-y-3">
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
                     Email
@@ -467,6 +575,7 @@ export const AuthModal: React.FC = () => {
                   </div>
                 </div>
 
+                {mode !== 'forgot' && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
                     Password
@@ -486,6 +595,7 @@ export const AuthModal: React.FC = () => {
                     />
                   </div>
                 </div>
+                )}
 
                 <button
                   type="submit"
@@ -495,9 +605,22 @@ export const AuthModal: React.FC = () => {
                   {isLoading ? (
                     <Loader2 size={16} className="animate-spin" />
                   ) : (
-                    <span>{mode === 'signin' ? 'Sign In' : 'Create Free Account'}</span>
+                    <span>{mode === 'forgot' ? 'Email me a link' : mode === 'signin' ? 'Sign In' : 'Create Free Account'}</span>
                   )}
                 </button>
+                {mode !== 'signup' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode(mode === 'forgot' ? 'signin' : 'forgot');
+                      setErrorMsg(null);
+                      setSuccessMsg(null);
+                    }}
+                    className="w-full min-h-[36px] text-xs font-medium text-[#213A50] dark:text-[#7EAAD0]"
+                  >
+                    {mode === 'forgot' ? 'Back to sign in' : 'Forgot password?'}
+                  </button>
+                )}
               </form>
 
               <p className="text-[10px] text-center text-neutral-400 leading-relaxed">

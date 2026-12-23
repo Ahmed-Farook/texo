@@ -48,7 +48,7 @@ import {
   reencryptUnreadable,
   LOCKED_FOLDER,
 } from '../utils/supabaseSync';
-import { deriveKeyFromPassword, openNotesKey } from '../utils/crypto';
+import { deriveKeyFromPassword, deriveKeyFromRecovery, openNotesKey } from '../utils/crypto';
 import { calibrateServerClock, serverNow } from '../utils/clock';
 import {
   setSyncUser,
@@ -939,7 +939,11 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const passwordKey = await deriveKeyFromPassword(password, user.email);
     const record = user.user_metadata?.texo_key;
     const savedKey = record ? await openNotesKey(record, passwordKey) : null;
-    const opened = await reencryptUnreadable(user.id, key, savedKey ? [passwordKey, savedKey] : [passwordKey]);
+    const recovery = user.user_metadata?.texo_recovery;
+    const recoveryKey = recovery ? await deriveKeyFromRecovery(password, user.email) : null;
+    const recoveredKey = recoveryKey ? await openNotesKey(recovery, recoveryKey) : null;
+    const keys = [passwordKey, savedKey, recoveredKey].filter((k): k is CryptoKey => k !== null);
+    const opened = await reencryptUnreadable(user.id, key, keys);
     if (opened > 0 && syncedAccountRef.current === user.id) {
       lastFullSyncAtRef.current = 0;
       await syncWithCloud(true, true);
