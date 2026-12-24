@@ -12,7 +12,7 @@ export interface Note {
   isTrash?: boolean;
   deletedAt?: number; // timestamp when moved to Recently Deleted for 7-day auto-purge
   isLocked?: boolean; // whether this note is password protected
-  passwordHash?: string; // SHA-256 hash of note password
+  passwordHash?: string; // only in notes locked before v0.4.5; they're encrypted when next opened (see lockedNote.ts)
   passwordHint?: string; // optional hint for the password
   isPurged?: boolean; // sync-only: tombstone for a permanently deleted note (never shown in the UI)
   createdAt: number;

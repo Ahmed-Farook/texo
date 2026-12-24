@@ -3,6 +3,7 @@ import {
   ChevronDown,
   Cloud,
   Download,
+  History,
   KeyRound,
   Lock,
   LockKeyholeOpen,
@@ -12,6 +13,7 @@ import {
   Sun,
   Trash2,
 } from 'lucide-react';
+import { isWhiteboardNote } from '../../utils/whiteboard';
 import { Note } from '../../types/note';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -24,6 +26,8 @@ const EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
   { id: 'html', label: 'HTML' },
 ];
 
+const BOARD_FORMATS: typeof EXPORT_FORMATS = [{ id: 'pdf', label: 'Picture (PNG)' }];
+
 interface NoteMenuProps {
   note: Note;
   isOpen: boolean;
@@ -35,6 +39,7 @@ interface NoteMenuProps {
   hasSyncProblem: boolean;
   onShare: () => void;
   onExport: (format: ExportFormat) => void;
+  onHistory: () => void;
   onLock: () => void;
   onRelock: () => void;
   onRemoveLock: () => void;
@@ -58,6 +63,7 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
   hasSyncProblem,
   onShare,
   onExport,
+  onHistory,
   onLock,
   onRelock,
   onRemoveLock,
@@ -124,7 +130,7 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
               <ChevronDown size={16} className={`opacity-60 transition-transform ${showFormats ? 'rotate-180' : ''}`} />
             </button>
             {showFormats &&
-              EXPORT_FORMATS.map((format) => (
+              (isWhiteboardNote(note) ? BOARD_FORMATS : EXPORT_FORMATS).map((format) => (
                 <button
                   key={format.id}
                   type="button"
@@ -135,6 +141,12 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
                   {format.label}
                 </button>
               ))}
+
+            {canEdit && (!note.isLocked || isUnlocked) && (
+              <button type="button" role="menuitem" onClick={run(onHistory)} className={itemClass}>
+                <History size={17} /> Version history
+              </button>
+            )}
 
             {canEdit &&
               (note.isLocked && isUnlocked ? (

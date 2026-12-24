@@ -16,6 +16,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 @CapacitorPlugin(name = "NotesWidget")
 public class NotesWidgetPlugin extends Plugin {
 
@@ -147,23 +150,31 @@ public class NotesWidgetPlugin extends Plugin {
         }
     }
 
+    private static final ExecutorService LOGIN_EXECUTOR = Executors.newSingleThreadExecutor();
+
+    /** Renews the login shared with the widget. `handled` is false if the widget has none for this account. */
     @PluginMethod
-    public void getRefreshedCloudSession(PluginCall call) {
-        try {
-            Context context = getContext();
-            SharedPreferences prefs = context.getSharedPreferences(TodoWidget.PREFS_NAME, Context.MODE_PRIVATE);
-            boolean refreshed = prefs.getBoolean(WidgetCloudSyncHelper.KEY_CLOUD_SESSION_REFRESHED, false);
-            JSObject ret = new JSObject();
-            ret.put("refreshed", refreshed);
-            if (refreshed) {
-                ret.put("accessToken", SecureStore.get(prefs, WidgetCloudSyncHelper.KEY_CLOUD_ACCESS_TOKEN));
-                ret.put("refreshToken", SecureStore.get(prefs, WidgetCloudSyncHelper.KEY_CLOUD_REFRESH_TOKEN));
-                prefs.edit().putBoolean(WidgetCloudSyncHelper.KEY_CLOUD_SESSION_REFRESHED, false).apply();
+    public void refreshCloudSession(PluginCall call) {
+        final Context context = getContext().getApplicationContext();
+        final String refreshToken = call.getString("refreshToken", "");
+        final Long expiresAt = call.getLong("expiresAt", 0L);
+        final String userId = call.getString("userId", "");
+        // Not on the plugin thread: every other plugin call would wait for the network
+        LOGIN_EXECUTOR.execute(() -> {
+            try {
+                WidgetCloudSyncHelper.LoginRefresh result = WidgetCloudSyncHelper.refreshLoginForApp(
+                        context, refreshToken, expiresAt != null ? expiresAt : 0L, userId);
+                JSObject ret = new JSObject();
+                ret.put("handled", result != null);
+                if (result != null) {
+                    ret.put("status", result.status);
+                    ret.put("body", result.body);
+                }
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Failed to refresh the login: " + e.getMessage(), e);
             }
-            call.resolve(ret);
-        } catch (Exception e) {
-            call.reject("Failed to get refreshed session: " + e.getMessage(), e);
-        }
+        });
     }
 
     @PluginMethod

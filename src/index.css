@@ -561,6 +561,23 @@ mark {
   border-bottom: none;
 }
 
+/* Matches in a checklist. They line up with a text field in front, so nothing here may change the text's width */
+.checklist-match {
+  background-color: rgba(229, 184, 105, 0.4);
+  border-radius: 2px;
+}
+.dark .checklist-match {
+  background-color: rgba(70, 114, 154, 0.55);
+}
+.checklist-match-active {
+  background-color: #E3B871;
+  box-shadow: 0 0 0 1.5px rgba(184, 135, 62, 0.85);
+}
+.dark .checklist-match-active {
+  background-color: #46729A;
+  box-shadow: 0 0 0 1.5px #7EAAD0;
+}
+
 /* Handwritten Drawing & Stylus Annotations Styling */
 .note-drawing-image {
   display: block;

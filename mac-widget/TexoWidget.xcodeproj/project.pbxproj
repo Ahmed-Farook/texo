@@ -1,0 +1,46 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A00000000000000000000001 = {isa = PBXProject; buildConfigurationList = A00000000000000000000002; compatibilityVersion = "Xcode 16.0"; mainGroup = A00000000000000000000004; targets = (B00000000000000000000001, C00000000000000000000001); };
+		A00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (A00000000000000000000003); };
+		A00000000000000000000003 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			ARCHS = arm64;
+			CODE_SIGN_IDENTITY = "-";
+			CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+			CODE_SIGN_STYLE = Manual;
+			ALWAYS_SEARCH_USER_PATHS = NO;
+			CURRENT_PROJECT_VERSION = "$(MARKETING_VERSION)";
+			GENERATE_INFOPLIST_FILE = YES;
+			MACOSX_DEPLOYMENT_TARGET = 14.0;
+			MARKETING_VERSION = 1.0;
+			PRODUCT_NAME = "$(TARGET_NAME)";
+			SDKROOT = macosx;
+			SWIFT_VERSION = 5.0;
+		}; };
+		A00000000000000000000004 = {isa = PBXGroup; sourceTree = "<group>"; children = (B00000000000000000000005, C00000000000000000000005, B00000000000000000000006, C00000000000000000000006); };
+
+		B00000000000000000000001 = {isa = PBXNativeTarget; name = TexoWidget; productName = TexoWidget; productType = "com.apple.product-type.app-extension"; productReference = B00000000000000000000006; buildConfigurationList = B00000000000000000000002; buildPhases = (B00000000000000000000004); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (B00000000000000000000005); };
+		B00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000003); };
+		B00000000000000000000003 = {isa = XCBuildConfiguration; name = Release; buildSettings = {
+			APPLICATION_EXTENSION_API_ONLY = YES;
+			CODE_SIGN_ENTITLEMENTS = Widget.entitlements;
+			INFOPLIST_FILE = Info.plist;
+			INFOPLIST_KEY_CFBundleDisplayName = "texō";
+			PRODUCT_BUNDLE_IDENTIFIER = com.ahmedfarook.notesapp.widget;
+		}; };
+		B00000000000000000000004 = {isa = PBXSourcesBuildPhase; files = (); };
+		B00000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Widget; sourceTree = "<group>"; };
+		B00000000000000000000006 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = TexoWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		C00000000000000000000001 = {isa = PBXNativeTarget; name = "texo-widget-reload"; productName = "texo-widget-reload"; productType = "com.apple.product-type.tool"; productReference = C00000000000000000000006; buildConfigurationList = C00000000000000000000002; buildPhases = (C00000000000000000000004); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (C00000000000000000000005); };
+		C00000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (C00000000000000000000003); };
+		C00000000000000000000003 = {isa = XCBuildConfiguration; name = Release; buildSettings = {GENERATE_INFOPLIST_FILE = NO; }; };
+		C00000000000000000000004 = {isa = PBXSourcesBuildPhase; files = (); };
+		C00000000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = Reload; sourceTree = "<group>"; };
+		C00000000000000000000006 = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = "texo-widget-reload"; sourceTree = BUILT_PRODUCTS_DIR; };
+	};
+	rootObject = A00000000000000000000001;
+}

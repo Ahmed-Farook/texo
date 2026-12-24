@@ -1,6 +1,6 @@
 {
   "name": "texo",
-  "version": "0.2.94",
+  "version": "0.4.5",
   "description": "texō cross-platform note taking application",
   "author": "Ahmed Farook",
   "license": "MIT",
@@ -12,11 +12,13 @@
     "preview": "vite preview",
     "mac:dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && VITE_DEV_SERVER=true env -u ELECTRON_RUN_AS_NODE electron electron/main.cjs\"",
     "mac:start": "env -u ELECTRON_RUN_AS_NODE electron electron/main.cjs",
-    "mac:build": "npm run build && electron-builder --mac",
+    "mac:widget": "bash mac-widget/build.sh",
+    "mac:build": "npm run build && npm run mac:widget && electron-builder --mac",
     "win:build": "npm run build && electron-builder --win --publish never",
     "android:sync": "npm run build && npx cap sync android",
     "android:open": "npx cap open android",
-    "android:build": "npm run build && npx cap sync android && cd android && ./gradlew assembleDebug"
+    "android:build": "npm run build && npx cap sync android && cd android && ./gradlew assembleRelease",
+    "test": "npm run build && node tests/run.mjs"
   },
   "main": "electron/main.cjs",
   "build": {
@@ -24,9 +26,6 @@
     "productName": "texo",
     "directories": {
       "output": "release"
-    },
-    "electronDownload": {
-      "mirror": "https://npmmirror.com/mirrors/electron/"
     },
     "files": [
       "dist/**/*",
@@ -42,8 +41,29 @@
       "identity": "-",
       "extendInfo": {
         "CFBundleDisplayName": "texō",
-        "CFBundleName": "texo"
-      }
+        "CFBundleName": "texo",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLName": "com.ahmedfarook.notesapp",
+            "CFBundleURLSchemes": [
+              "texo"
+            ]
+          }
+        ]
+      },
+      "extraFiles": [
+        {
+          "from": "mac-widget/out/TexoWidget.appex",
+          "to": "PlugIns/TexoWidget.appex"
+        },
+        {
+          "from": "mac-widget/out/texo-widget-reload",
+          "to": "MacOS/texo-widget-reload"
+        }
+      ],
+      "signIgnore": [
+        "PlugIns/TexoWidget\\.appex"
+      ]
     },
     "win": {
       "target": [
@@ -67,6 +87,7 @@
     "@capacitor/keyboard": "^8.0.6",
     "@capacitor/share": "^8.0.3",
     "@capacitor/status-bar": "^8.0.4",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@supabase/supabase-js": "^2.118.0",
     "@tiptap/extension-code-block-lowlight": "^2.27.3",
     "@tiptap/extension-highlight": "^2.11.5",
@@ -103,10 +124,20 @@
     "concurrently": "^10.0.6",
     "electron": "^45.2.1",
     "electron-builder": "^26.18.0",
+    "playwright": "^1.66.1",
     "postcss": "^8.5.1",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "wait-on": "^9.5.1"
+  },
+  "overrides": {
+    "nanoid@<3.3.18": "^3.3.20",
+    "nanoid@4": "^5.1.16",
+    "tar@7": "^8.1.10",
+    "app-builder-lib": {
+      "semver": "^7.8.6"
+    },
+    "lodash-es": "^4.18.0"
   }
 }

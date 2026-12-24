@@ -18,6 +18,8 @@ export interface SyncBaseEntry {
   h?: string; // HTML of that version (checklists only, used for 3-way merge)
 }
 
+/** Whose notes are loaded on this device (see accountSpace.ts) */
+export const OWNER_KEY = 'texo_notes_owner_v1';
 const BASE_PREFIX = 'texo_sync_base_v1:';
 const PURGED_PREFIX = 'texo_purged_notes_v1:';
 const WATERMARK_PREFIX = 'texo_sync_watermark_v1:';
@@ -42,12 +44,29 @@ function write(key: string, value: unknown): void {
   } catch (_) {}
 }
 
+const ownsLoadedNotes = (): boolean => localStorage.getItem(OWNER_KEY) === currentUserId;
+
 export function setSyncUser(userId: string | null): void {
   if (userId === currentUserId) return;
   flushSyncBase();
   currentUserId = userId;
   baseCache = null;
   purgedCache = null;
+}
+
+export const isSyncUser = (userId: string): boolean => currentUserId === userId;
+
+/**
+ * Forgets what this device had synced for an account whose notes were removed from it. The list of
+ * permanently deleted notes stays (ids only), so a deletion that hasn't reached the cloud still does.
+ */
+export function clearSyncState(userId: string): void {
+  if (currentUserId === userId) {
+    baseCache = null;
+    setSyncUser(null);
+  }
+  localStorage.removeItem(BASE_PREFIX + userId);
+  localStorage.removeItem(WATERMARK_PREFIX + userId);
 }
 
 function baseMap(): Record<string, SyncBaseEntry> {
@@ -59,17 +78,16 @@ function baseMap(): Record<string, SyncBaseEntry> {
 function scheduleBaseSave(): void {
   if (baseSaveTimer) return;
   baseSaveTimer = setTimeout(() => {
-    baseSaveTimer = null;
     flushSyncBase();
   }, 500);
 }
 
 export function flushSyncBase(): void {
-  if (baseSaveTimer) {
-    clearTimeout(baseSaveTimer);
-    baseSaveTimer = null;
-  }
-  if (currentUserId && baseCache) write(BASE_PREFIX + currentUserId, baseCache);
+  if (!baseSaveTimer) return; // Nothing new to save
+  clearTimeout(baseSaveTimer);
+  baseSaveTimer = null;
+  // Another tab may have signed this account out: don't write its data back
+  if (currentUserId && baseCache && ownsLoadedNotes()) write(BASE_PREFIX + currentUserId, baseCache);
 }
 
 export function getSyncBase(id: string): SyncBaseEntry | undefined {
@@ -87,6 +105,15 @@ export function recordSyncedNote(note: Note, serverUpdatedAt?: number): void {
   if (isChecklistNote(note) && note.content && note.content.length < 100_000) entry.h = note.content;
   map[note.id] = entry;
   scheduleBaseSave();
+}
+
+/** Removes the readable text kept for merging, once a checklist is locked. */
+export function forgetBaseText(id: string): void {
+  const entry = baseMap()[id];
+  if (!entry?.h) return;
+  delete entry.h;
+  scheduleBaseSave();
+  flushSyncBase();
 }
 
 export function forgetSyncBase(id: string): void {
@@ -135,7 +162,7 @@ export function getSyncWatermark(): number {
 }
 
 export function setSyncWatermark(value: number): void {
-  if (!currentUserId) return;
+  if (!currentUserId || !ownsLoadedNotes()) return;
   write(WATERMARK_PREFIX + currentUserId, value);
 }
 

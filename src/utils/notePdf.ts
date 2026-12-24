@@ -1,4 +1,8 @@
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot, type Root } from 'react-dom/client';
 import { Editor as TiptapEditor } from '@tiptap/core';
+import { EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Highlight from '@tiptap/extension-highlight';
@@ -169,7 +173,8 @@ function inheritedStyle(source: HTMLElement, target: HTMLElement) {
 
 function removeEditorDecorations(root: HTMLElement) {
   root.removeAttribute('contenteditable');
-  root.querySelectorAll('.search-match, .search-match-active').forEach(el => el.replaceWith(...el.childNodes));
+  root.querySelectorAll('[data-search-layer]').forEach(el => el.remove());
+  root.querySelectorAll('.search-match, .search-match-active, .checklist-match').forEach(el => el.replaceWith(...el.childNodes));
   root.querySelectorAll('.column-resize-handle, .ProseMirror-gapcursor').forEach(el => el.remove());
   [root, ...root.querySelectorAll<HTMLElement>('*')].forEach(el => {
     // Keep nested contenteditable=false: ProseMirror uses it for math whitespace.
@@ -182,6 +187,8 @@ function removeEditorDecorations(root: HTMLElement) {
   });
   // A formula node view has a hover badge which is UI, not part of the note.
   root.querySelectorAll('.katex-math-block > span').forEach(el => el.remove());
+  // Same for a code block's Copy button and the arrow of its language menu. The language itself stays.
+  root.querySelectorAll('.code-block-wrapper button, .code-block-wrapper svg').forEach(el => el.remove());
 }
 
 /** A disposable snapshot. Uses the live note only when its ID matches the export. */
@@ -216,7 +223,8 @@ export async function prepareNoteForPdf(note: Note, options: PdfExportOptions = 
   mount.appendChild(viewport);
   document.body.appendChild(mount);
   let readonlyEditor: TiptapEditor | undefined;
-  const dispose = () => { readonlyEditor?.destroy(); mount.remove(); };
+  let readonlyRoot: Root | undefined;
+  const dispose = () => { readonlyRoot?.unmount(); readonlyEditor?.destroy(); mount.remove(); };
 
   try {
     let prose: HTMLElement;
@@ -231,8 +239,7 @@ export async function prepareNoteForPdf(note: Note, options: PdfExportOptions = 
     } else {
       // ZIP export also renders notes which aren't currently open. TipTap supplies
       // trailing <br>s, task-list structure, tables and the actual math node view.
-      readonlyEditor = new TiptapEditor({
-        element: content,
+      const editor = readonlyEditor = new TiptapEditor({
         editable: false,
         extensions: [
           StarterKit.configure({ codeBlock: false, heading: { levels: [1, 2, 3] } }),
@@ -245,7 +252,17 @@ export async function prepareNoteForPdf(note: Note, options: PdfExportOptions = 
         ],
         content: note.content || '<p></p>',
       });
-      prose = readonlyEditor.view.dom;
+      // Code blocks are a React component, which TipTap only draws inside EditorContent. Without it
+      // they lose their box and font size.
+      const root = readonlyRoot = createRoot(content);
+      flushSync(() => root.render(createElement(EditorContent, { editor })));
+      prose = editor.view.dom;
+      // React fills them in a moment later
+      const unfinished = () => Array.from(prose.querySelectorAll('.react-renderer')).some(el => !el.firstChild);
+      for (const deadline = Date.now() + 5000; unfinished();) {
+        if (Date.now() > deadline) throw new Error('A code block could not be prepared for the PDF.');
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
     }
     removeEditorDecorations(prose);
     Object.assign(prose.style, { minHeight: '0', caretColor: 'transparent' });
@@ -277,10 +294,10 @@ export async function prepareNoteForPdf(note: Note, options: PdfExportOptions = 
       el.setAttribute('data-pdf-font', String(fontSizes.get(size)));
     });
     // An explicit copied height stops child margins collapsing through these
-    // wrappers, compressing list spacing and the gap following a table.
+    // wrappers, compressing list spacing and the gap following a table or code block.
     const fontSizeCSS = Array.from(fontSizes, ([size, id]) =>
       `[data-pdf-font="${id}"] { font-size: ${size} !important; }`,
-    ).join('\n') + '\n.tiptap li, .tiptap .tableWrapper { height: auto !important; }';
+    ).join('\n') + '\n.tiptap li, .tiptap .tableWrapper, .tiptap .react-renderer { height: auto !important; }';
     return { viewport, content, prose, width, height, offsetY, strokes, backgroundColor, fontSizeCSS, dispose };
   } catch (error) {
     dispose();
@@ -520,7 +537,8 @@ export async function generateNotePdfBlob(note: Note, options: PdfExportOptions 
       canvas.height = 0;
 
       // Overlay invisible selectable text on top of the page canvas image
-      const pageTextItems = textItems.filter(item => item.top >= start && item.top < end);
+      // The title's text box starts just above the first page's edge, as its line height is tight
+      const pageTextItems = textItems.filter(item => (i === 0 || item.top >= start) && item.top < end);
       for (const item of pageTextItems) {
         try {
           const fontStyle = item.isBold ? (item.isItalic ? 'bolditalic' : 'bold') : (item.isItalic ? 'italic' : 'normal');

@@ -11,12 +11,11 @@ import {
   ChevronLeft,
   Settings,
   Cloud,
-  Folder,
-  ChevronDown,
   Lock,
   LockKeyholeOpen,
   KeyRound,
   Share2,
+  History,
   ListTodo,
   BookmarkPlus,
 } from 'lucide-react';
@@ -25,7 +24,9 @@ import { useAuth } from '../../store/AuthContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { TexoMark } from '../common/TexoMark';
 import { NoteMenu } from './NoteMenu';
+import { VersionHistoryModal } from '../common/VersionHistoryModal';
 import { LockNoteModal } from '../common/LockNoteModal';
+import { isWhiteboardNote } from '../../utils/whiteboard';
 import { ShareNoteModal } from '../Share/ShareNoteModal';
 
 interface TopNavbarProps {
@@ -58,9 +59,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
     mobileView,
     setMobileView,
     setActiveNoteId,
-    currentFolder,
     selectedFolderId,
-    setIsFolderPickerOpen,
     unlockedNoteIds,
     lockNoteWithPassword,
     unlockNote,
@@ -124,6 +123,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const inMobileNote = mobileView === 'editor';
   const hideInMobileNote = inMobileNote ? 'max-md:hidden' : '';
 
+  const isStillLocked = Boolean(activeNote?.isLocked && !unlockedNoteIds.has(activeNote.id));
+  const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+
   const openLockModal = (mode: 'lock' | 'unlock' | 'remove') => {
     setLockModalMode(mode);
     setIsLockModalOpen(true);
@@ -138,7 +140,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   };
 
   return (
-    <header className="min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40">
+    <header className={`${inMobileNote ? '' : 'max-md:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
       {/* Left controls: Traffic light clearance on Mac + navigation */}
       <div className="flex items-center gap-1.5 [app-region:no-drag]">
         {/* Dedicated clearance spacer strictly for macOS window traffic lights */}
@@ -160,21 +162,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             className="md:hidden flex items-center space-x-1 text-apple-yellow hover:text-apple-yellowHover dark:text-[#7EAAD0] dark:hover:text-[#9DC3E6] text-xs font-semibold py-1 pr-1.5 pl-0.5 rounded active:opacity-70 transition-opacity"
           >
             <ChevronLeft size={18} />
-            <span>Notes</span>
-          </button>
-        )}
-
-        {/* Mobile Folder Selector Pill (when in list view on phone) */}
-        {mobileView === 'list' && (
-          <button
-            onClick={() => {
-              setIsFolderPickerOpen(true);
-            }}
-            className="md:hidden flex items-center space-x-1.5 text-xs font-semibold text-[#1C2B36] dark:text-[#E8EEF3] bg-[#E5DCCB]/80 dark:bg-[#1C2733] hover:bg-[#E5DCCB] dark:hover:bg-[#223344] px-2.5 py-1 rounded-full transition-all active:scale-95 border border-[#DFD3C0] dark:border-[#263747] shadow-xs"
-          >
-            <Folder size={13} className="text-[#395060] dark:text-[#7EAAD0]" />
-            <span className="truncate max-w-[130px]">{currentFolder?.name || 'Notes'}</span>
-            <ChevronDown size={12} className="text-[#8A9BA8] dark:text-[#6E8092]" />
+            <span>{selectedFolderId === 'whiteboards' ? 'Whiteboards' : selectedFolderId === 'checklists' ? 'Checklists' : 'Notes'}</span>
           </button>
         )}
 
@@ -274,50 +262,28 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               <div className="px-3 py-1 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px]">
                 Export Note As
               </div>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('pdf', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 font-medium transition-colors"
-              >
-                PDF Document (.pdf)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('markdown', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                Markdown (.md)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('txt', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                Plain Text (.txt)
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  triggerHaptic();
-                  setShowExportMenu(false);
-                  await exportCurrentNote('html', noteToExport);
-                }}
-                className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
-              >
-                HTML (.html)
-              </button>
+              {(isWhiteboardNote(noteToExport)
+                ? [['pdf', 'Picture (.png)'] as const]
+                : ([
+                    ['pdf', 'PDF Document (.pdf)'],
+                    ['markdown', 'Markdown (.md)'],
+                    ['txt', 'Plain Text (.txt)'],
+                    ['html', 'HTML (.html)'],
+                  ] as const)
+              ).map(([format, label]) => (
+                <button
+                  key={format}
+                  type="button"
+                  onClick={async () => {
+                    triggerHaptic();
+                    setShowExportMenu(false);
+                    await exportCurrentNote(format, noteToExport);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -341,12 +307,28 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             type="button"
             onClick={() => {
               triggerHaptic();
-              setIsShareModalOpen(true);
+              if (isStillLocked) openLockModal('unlock');
+              else setIsShareModalOpen(true);
             }}
             title="Share read-only public web link"
             className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
           >
             <Share2 size={17} />
+          </button>
+        )}
+
+        {/* Earlier versions */}
+        {activeNote && !activeNote.isTrash && !isSharedPreview && !isStillLocked && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              setIsHistoryOpen(true);
+            }}
+            title="Version history"
+            className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+          >
+            <History size={17} />
           </button>
         )}
 
@@ -500,7 +482,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                 : 'Sync problem'
             }
             hasSyncProblem={Boolean(user) && syncStatus === 'error'}
-            onShare={() => setIsShareModalOpen(true)}
+            onShare={() => (isStillLocked ? openLockModal('unlock') : setIsShareModalOpen(true))}
+            onHistory={() => setIsHistoryOpen(true)}
             onExport={(format) => exportCurrentNote(format, activeNote)}
             onLock={() => openLockModal(activeNote.isLocked ? 'unlock' : 'lock')}
             onRelock={() => relockNote(activeNote.id)}
@@ -538,7 +521,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           }`}
         >
           <SquarePen size={15} />
-          <span>New Note</span>
+          <span>{selectedFolderId === 'whiteboards' ? 'New Whiteboard' : 'New Note'}</span>
         </button>
       </div>
 
@@ -565,6 +548,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           return await removeNotePassword(activeNote.id, pwd);
         }}
       />
+
+      <VersionHistoryModal isOpen={isHistoryOpen} onClose={() => setIsHistoryOpen(false)} note={activeNote} />
 
       {/* Public Read-Only Share Modal */}
       <ShareNoteModal

@@ -5,8 +5,12 @@ import { triggerHaptic } from '../../utils/haptics';
 import {
   WIDGET_COLORS,
   WidgetAppearanceConfig,
+  getOpenAtLogin,
   getWidgetAppearance,
+  openAppearanceSettings,
+  setOpenAtLogin,
   setWidgetAppearance,
+  systemHidesWidgetColors,
 } from '../../utils/widgetSync';
 
 interface WidgetSettingsModalProps {
@@ -16,6 +20,8 @@ interface WidgetSettingsModalProps {
 
 export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen, onClose }) => {
   const [config, setConfig] = useState<WidgetAppearanceConfig | null>(null);
+  const [openAtLogin, setOpenAtLoginState] = useState<boolean | null>(null);
+  const [colorsHidden, setColorsHidden] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -24,8 +30,20 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
     getWidgetAppearance().then((loaded) => {
       if (!cancelled) setConfig(loaded);
     });
+    getOpenAtLogin().then((enabled) => {
+      if (!cancelled) setOpenAtLoginState(enabled);
+    });
+    // Checked again on return from System Settings
+    const checkStyle = () => {
+      systemHidesWidgetColors().then((hidden) => {
+        if (!cancelled) setColorsHidden(hidden);
+      });
+    };
+    checkStyle();
+    window.addEventListener('focus', checkStyle);
     return () => {
       cancelled = true;
+      window.removeEventListener('focus', checkStyle);
     };
   }, [isOpen]);
 
@@ -68,6 +86,17 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
         </div>
 
         <div className="px-5 pt-4 pb-6 space-y-7">
+          {colorsHidden && (
+            <div className="p-3 rounded-xl text-xs leading-relaxed bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200">
+              <p>
+                Your Mac's icon and widget style is Clear or Tinted, so macOS hides the colors of every widget. Choose
+                Default or Dark in Appearance to see the color you pick here.
+              </p>
+              <button type="button" onClick={openAppearanceSettings} className="mt-2 font-semibold underline underline-offset-2">
+                Open Appearance settings
+              </button>
+            </div>
+          )}
           <div role="radiogroup" aria-label="Color" className="grid grid-cols-2 gap-3">
             {WIDGET_COLORS.map((color) => {
               const selected = config.color === color.id;
@@ -113,6 +142,23 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
               className="mt-3 w-full accent-[#213A50] dark:accent-[#7EAAD0] cursor-pointer"
             />
           </div>
+
+          {openAtLogin !== null && (
+            <label className="flex items-start justify-between gap-4 text-sm cursor-pointer">
+              <span>
+                <span className="font-medium">Open texō at login</span>
+                <span className="block mt-0.5 text-xs text-[#5A6E82] dark:text-[#8AA0B4]">
+                  Runs in the background so the widget stays in sync.
+                </span>
+              </span>
+              <input
+                type="checkbox"
+                checked={openAtLogin}
+                onChange={async (e) => setOpenAtLoginState(await setOpenAtLogin(e.target.checked))}
+                className="mt-0.5 w-4 h-4 shrink-0 accent-[#213A50] dark:accent-[#7EAAD0]"
+              />
+            </label>
+          )}
         </div>
       </div>
     </div>,

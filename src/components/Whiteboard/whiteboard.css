@@ -1,0 +1,93 @@
+/* texō's colors for the whiteboard tools */
+.texo-board .excalidraw {
+  --color-primary: #213a50;
+  --color-primary-darker: #1a2f41;
+  --color-primary-darkest: #142432;
+  --color-primary-light: #dfe8ef;
+  --color-primary-hover: #1a2f41;
+  --color-brand-hover: #1a2f41;
+  --color-brand-active: #142432;
+  --color-surface-primary-container: #dfe8ef;
+  --color-on-primary-container: #213a50;
+  --color-surface-low: #f3ecdf;
+  --color-surface-lowest: #ffffff;
+  --island-bg-color: #faf6ef;
+  --default-bg-color: #faf6ef;
+}
+.texo-board .excalidraw.theme--dark {
+  --color-primary: #7eaad0;
+  --color-primary-darker: #9dc3e6;
+  --color-primary-darkest: #a8cef0;
+  --color-primary-light: #254260;
+  --color-primary-hover: #9dc3e6;
+  --color-brand-hover: #9dc3e6;
+  --color-brand-active: #a8cef0;
+  --color-surface-primary-container: #254260;
+  --color-on-primary-container: #cbe2f5;
+  --color-surface-low: #223344;
+  --color-surface-lowest: #1c2733;
+  --island-bg-color: #1c2733;
+  --default-bg-color: #1c2733;
+}
+/* Shape libraries are downloaded from another website and wouldn't sync */
+.texo-board .excalidraw .sidebar-trigger,
+.texo-board .excalidraw .default-sidebar-trigger {
+  display: none !important;
+}
+/* Embedded web pages aren't kept in a saved board (see parseBoard) */
+.excalidraw [data-testid='toolbar-embeddable'] {
+  display: none !important;
+}
+
+/* The app already keeps clear of the status bar and gesture line; don't leave that space twice */
+.texo-board {
+  --sat: 0px;
+  --sab: 0px;
+}
+
+/* Phones: tools against the top edge, menu and undo against the bottom */
+.texo-board .excalidraw--mobile .FixedSideContainer_side_top {
+  top: 0;
+  left: 0;
+  right: 0;
+}
+.texo-board .excalidraw--mobile .App-top-bar {
+  align-items: stretch;
+}
+.texo-board .excalidraw--mobile .App-toolbar-container {
+  position: relative;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.texo-board .excalidraw--mobile .App-toolbar--mobile {
+  width: 100%;
+  max-width: none;
+  border-radius: 0;
+  box-shadow: none;
+  border-bottom: 1px solid var(--default-border-color);
+}
+.texo-board .excalidraw--mobile .App-toolbar--mobile > .Stack {
+  justify-content: space-between;
+}
+/* Always below the tools, however tall those are */
+.texo-board .excalidraw--mobile .mobile-misc-tools-container {
+  top: calc(100% + 0.75rem);
+  right: 0;
+}
+.texo-board .excalidraw--mobile .App-bottom-bar {
+  margin: 0 !important;
+}
+.texo-board .excalidraw--mobile .App-bottom-bar > .Island {
+  border-radius: 0;
+  box-shadow: none;
+  border-top: 1px solid var(--default-border-color);
+}
+
+/* Tips and labels about keys and the mouse */
+.texo-board .excalidraw--mobile .HintViewer,
+.texo-board--touch .HintViewer,
+.texo-board--touch .ToolIcon__keybinding,
+.texo-board--touch .dropdown-menu-item__shortcut,
+.texo-board--touch .context-menu-item__shortcut {
+  display: none !important;
+}

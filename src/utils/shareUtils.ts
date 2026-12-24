@@ -10,7 +10,7 @@ export interface SharedNoteData {
 
 const SLUG_ALPHABET = '23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ';
 
-export function generateShareSlug(length: number = 7): string {
+export function generateShareSlug(length: number = 12): string {
   let slug = '';
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     const randomBytes = new Uint8Array(length);
@@ -27,68 +27,126 @@ export function generateShareSlug(length: number = 7): string {
 }
 
 /**
- * Creates a short, clean shareable link via Supabase `shared_notes` table.
- * Returns a 35-character URL like `https://texo-notes.vercel.app/s/x7K9pQ`.
- * Falls back safely to compressed URL hash if offline or on network error.
+ * The end of a link's code comes from the note's id, so any of the account's devices can find the
+ * links of a note. The random part before it is what keeps the link secret.
  */
-export async function createSupabaseShareLink(note: {
-  title?: string;
-  content?: string;
-  drawingStrokes?: string;
-}): Promise<{ url: string; slug: string; isCloudSlug: boolean }> {
-  const fallbackUrl = buildShareUrl(note);
+async function noteCode(noteId: string): Promise<string> {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`texo-share:${noteId}`));
+  return Array.from(new Uint8Array(hash).slice(0, 6), (b) => SLUG_ALPHABET[b % SLUG_ALPHABET.length]).join('');
+}
 
-  // If completely offline or running without network
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    return { url: fallbackUrl, slug: '', isCloudSlug: false };
+function siteBase(): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  if (origin.startsWith('http') && !origin.includes('localhost') && !origin.includes('127.0.0.1')) {
+    return origin.replace(/\/$/, '');
   }
+  return 'https://texo-notes.vercel.app';
+}
 
+type ShareableNote = { id: string; title?: string; content?: string; drawingStrokes?: string };
+
+const sharedCopyOf = (note: ShareableNote) => ({
+  title: note.title?.trim() || 'Shared Note',
+  content: note.content || '',
+  strokes: note.drawingStrokes || null,
+});
+
+export interface NoteShare {
+  url: string;
+  /** Empty when the link holds the note itself, because the cloud couldn't be reached */
+  slug: string;
+  /** Only links made while signed in can be stopped */
+  canStop: boolean;
+  /** The note was edited after it was shared; the link still shows the earlier version */
+  isOutdated: boolean;
+}
+
+/**
+ * Creates a short link like `https://texo-notes.vercel.app/s/<code>`. Only someone with it can open the note.
+ * Falls back to a link that holds the note itself if the cloud can't be reached.
+ */
+export async function createSupabaseShareLink(note: ShareableNote, userId: string | null): Promise<NoteShare> {
   try {
-    const slug = generateShareSlug(7);
-    const cleanTitle = note.title?.trim() || 'Shared Note';
-    const cleanContent = note.content || '';
-    const cleanStrokes = note.drawingStrokes || null;
-
-    // Get current auth user ID if available (optional)
-    let currentUserId: string | null = null;
-    try {
-      const { data: authData } = await supabase.auth.getUser();
-      currentUserId = authData?.user?.id || null;
-    } catch (_) {}
-
-    const { error } = await supabase.from('shared_notes').insert([
-      {
-        slug,
-        title: cleanTitle,
-        content: cleanContent,
-        strokes: cleanStrokes,
-        user_id: currentUserId,
-      },
-    ]);
-
-    if (error) {
-      console.warn('Supabase shared_notes insert warning:', error.message);
-      // Fallback to client-side compressed hash link
-      return { url: fallbackUrl, slug: '', isCloudSlug: false };
-    }
-
-    let base = 'https://texo-notes.vercel.app';
-    if (typeof window !== 'undefined') {
-      const origin = window.location.origin;
-      if (origin && origin.startsWith('http') && !origin.includes('localhost') && !origin.includes('127.0.0.1')) {
-        base = origin.replace(/\/$/, '');
-      }
-    }
-
-    return {
-      url: `${base}/s/${slug}`,
-      slug,
-      isCloudSlug: true,
-    };
+    const slug = generateShareSlug() + (await noteCode(note.id));
+    const { error } = await supabase
+      .from('shared_notes')
+      .insert([{ slug, ...sharedCopyOf(note), user_id: userId }]);
+    if (error) throw error;
+    return { url: `${siteBase()}/s/${slug}`, slug, canStop: Boolean(userId), isOutdated: false };
   } catch (err) {
-    console.warn('Failed to create Supabase share link, falling back to URL payload:', err);
-    return { url: fallbackUrl, slug: '', isCloudSlug: false };
+    console.warn('Could not create a short share link:', err);
+    return { url: buildShareUrl(note), slug: '', canStop: false, isOutdated: false };
   }
+}
+
+/** The link this note is already shared with, if any. Throws if the cloud can't be reached. */
+export async function findNoteShare(note: ShareableNote, userId: string): Promise<NoteShare | null> {
+  const { data, error } = await supabase
+    .from('shared_notes')
+    .select('slug, title, content, strokes')
+    .eq('user_id', userId)
+    .like('slug', `%${await noteCode(note.id)}`)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const row = data?.[0];
+  if (!row) return null;
+  const now = sharedCopyOf(note);
+  return {
+    url: `${siteBase()}/s/${row.slug}`,
+    slug: row.slug,
+    canStop: true,
+    isOutdated: row.title !== now.title || row.content !== now.content || (row.strokes || null) !== now.strokes,
+  };
+}
+
+/** Shows the note as it is now to everyone who has the link. */
+export async function updateNoteShare(slug: string, note: ShareableNote): Promise<void> {
+  const { data, error } = await supabase
+    .from('shared_notes')
+    .update(sharedCopyOf(note))
+    .eq('slug', slug)
+    .select('slug');
+  if (error) throw error;
+  if (!data?.length) throw new Error('This link is no longer shared');
+}
+
+/** Turns off every link of one note. */
+export async function stopSharingNote(noteId: string, userId: string): Promise<void> {
+  const { error } = await supabase
+    .from('shared_notes')
+    .delete()
+    .eq('user_id', userId)
+    .like('slug', `%${await noteCode(noteId)}`);
+  if (error) throw error;
+}
+
+export interface SharedLink {
+  slug: string;
+  title: string;
+  createdAt: string;
+  url: string;
+}
+
+/** Every link this account has shared, including ones made by older versions. */
+export async function listSharedLinks(userId: string): Promise<SharedLink[]> {
+  const { data, error } = await supabase
+    .from('shared_notes')
+    .select('slug, title, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data || []).map((row) => ({
+    slug: row.slug,
+    title: row.title || 'Shared Note',
+    createdAt: row.created_at,
+    url: `${siteBase()}/s/${row.slug}`,
+  }));
+}
+
+export async function stopSharedLink(slug: string, userId: string): Promise<void> {
+  const { error } = await supabase.from('shared_notes').delete().eq('user_id', userId).eq('slug', slug);
+  if (error) throw error;
 }
 
 /**
@@ -99,11 +157,15 @@ export async function fetchSharedNoteFromSupabase(slug: string): Promise<SharedN
   const cleanSlug = slug.trim();
 
   try {
-    const { data, error } = await supabase
-      .from('shared_notes')
-      .select('title, content, strokes')
-      .eq('slug', cleanSlug)
-      .maybeSingle();
+    let { data, error } = await supabase.rpc('get_shared_note', { p_slug: cleanSlug }).maybeSingle<SharedNoteData>();
+    if (error?.code === 'PGRST202') {
+      // supabase/private_share_links_migration.sql hasn't been run yet
+      ({ data, error } = await supabase
+        .from('shared_notes')
+        .select('title, content, strokes')
+        .eq('slug', cleanSlug)
+        .maybeSingle<SharedNoteData>());
+    }
 
     if (error || !data) {
       console.warn('Shared note lookup failed or not found for slug:', cleanSlug, error);

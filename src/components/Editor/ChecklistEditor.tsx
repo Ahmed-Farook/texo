@@ -5,6 +5,7 @@ import { syncNoteToAndroidWidget } from '../../utils/widgetSync';
 import { useNotes } from '../../store/NotesContext';
 import { hasRichNoteContent } from '../../utils/storage';
 import { parseChecklist, serializeChecklist } from '../../utils/checklistHtml';
+import { findMatches } from '../../utils/textSearch';
 import { Check, ChevronDown, X } from 'lucide-react';
 
 interface ChecklistItem {
@@ -12,14 +13,41 @@ interface ChecklistItem {
   text: string;
 }
 
+interface SearchHighlight {
+  term: string;
+  /** Which match in this text is the current one; anything else when it's in another text */
+  active: number;
+}
+
+const HighlightedText: React.FC<{ text: string } & SearchHighlight> = ({ text, term, active }) => {
+  const length = term.trim().length;
+  const parts: React.ReactNode[] = [];
+  let end = 0;
+  findMatches(text, term).forEach((at, i) => {
+    parts.push(
+      text.slice(end, at),
+      <span key={at} className={`checklist-match ${i === active ? 'checklist-match-active' : ''}`}>
+        {text.slice(at, at + length)}
+      </span>
+    );
+    end = at + length;
+  });
+  return (
+    <>
+      {parts}
+      {text.slice(end)}
+    </>
+  );
+};
+
 /**
  * Multi-line auto-resizing textarea so long tasks and titles wrap cleanly
  * instead of scrolling horizontally.
  */
 const AutoResizeTextarea = React.forwardRef<
   HTMLTextAreaElement,
-  React.TextareaHTMLAttributes<HTMLTextAreaElement>
->(({ value, className = '', ...props }, forwardedRef) => {
+  React.TextareaHTMLAttributes<HTMLTextAreaElement> & { highlight?: SearchHighlight }
+>(({ value, className = '', highlight, ...props }, forwardedRef) => {
   const innerRef = useRef<HTMLTextAreaElement | null>(null);
 
   const setRefs = useCallback(
@@ -54,13 +82,21 @@ const AutoResizeTextarea = React.forwardRef<
   }, [resize]);
 
   return (
-    <textarea
-      ref={setRefs}
-      rows={1}
-      value={value}
-      className={className}
-      {...props}
-    />
+    <div className="relative flex-1 min-w-0">
+      {/* A text field can't mark part of its text, so the marks sit behind it on an invisible copy */}
+      {highlight?.term.trim() && (
+        <div aria-hidden="true" data-search-layer className={`${className} absolute inset-0 pointer-events-none select-none !text-transparent`}>
+          <HighlightedText text={String(value ?? '')} {...highlight} />
+        </div>
+      )}
+      <textarea
+        ref={setRefs}
+        rows={1}
+        value={value}
+        className={`${className} relative block`}
+        {...props}
+      />
+    </div>
   );
 });
 AutoResizeTextarea.displayName = 'AutoResizeTextarea';
@@ -70,6 +106,9 @@ interface ChecklistEditorProps {
   onUpdate: (updates: Partial<Note>) => void;
   isReadOnly?: boolean;
   theme?: 'light' | 'dark';
+  searchTerm?: string;
+  /** The current match, counted from the title down */
+  activeMatch?: number;
 }
 
 function parseChecklistHtml(html: string, fallbackTitle: string): {
@@ -102,6 +141,8 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
   note,
   onUpdate,
   isReadOnly = false,
+  searchTerm = '',
+  activeMatch = 0,
 }) => {
   const { notes } = useNotes();
   const [title, setTitle] = useState(note.title || 'To-Do List');
@@ -114,6 +155,30 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
   const taskInputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const lastSavedHtmlRef = useRef<string>('');
   const currentNoteIdRef = useRef<string>(note.id);
+
+  // The current match as a position within each text
+  const matchOffsets = new Map<string, number>();
+  let matchesBefore = findMatches(title, searchTerm).length;
+  for (const task of [...activeTasks, ...completedTasks]) {
+    matchOffsets.set(task.id, matchesBefore);
+    matchesBefore += findMatches(task.text, searchTerm).length;
+  }
+  const highlightFor = (taskId: string): SearchHighlight => ({
+    term: searchTerm,
+    active: activeMatch - (matchOffsets.get(taskId) ?? 0),
+  });
+  const firstCompletedMatch = completedTasks.length > 0 ? matchOffsets.get(completedTasks[0].id) ?? 0 : Infinity;
+  const isMatchInCompleted = Boolean(searchTerm.trim()) && activeMatch >= firstCompletedMatch && activeMatch < matchesBefore;
+  const showCompleted = !isCompletedCollapsed || isMatchInCompleted;
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!searchTerm.trim()) return;
+    const frame = requestAnimationFrame(() =>
+      rootRef.current?.querySelector('.checklist-match-active')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [searchTerm, activeMatch, note.id]);
 
   // Sync internal state when active note changes or external updates arrive
   useEffect(() => {
@@ -341,6 +406,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className="tiptap prose prose-neutral dark:prose-invert max-w-none focus:outline-none min-h-[140px] pb-32 select-text"
       data-pdf-note-id={note.id}
       data-checklist-editor="true"
@@ -349,6 +415,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
       <h1 className="mb-11" style={{ marginBottom: '2.75rem' }}>
         <AutoResizeTextarea
           value={title}
+          highlight={{ term: searchTerm, active: activeMatch }}
           disabled={isReadOnly}
           enterKeyHint="next"
           onChange={(e) => {
@@ -402,7 +469,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             }}
             onKeyDown={handleAdderKeyDown}
             placeholder="Type a task and press Enter..."
-            className="flex-1 min-w-0 p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] sm:text-base text-[#213A50] dark:text-[#E8EEF3] placeholder:text-[#8AA0B4]/60 dark:placeholder:text-[#52667A]/60 leading-relaxed"
+            className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] sm:text-base text-[#213A50] dark:text-[#E8EEF3] placeholder:text-[#8AA0B4]/60 dark:placeholder:text-[#52667A]/60 leading-relaxed"
             aria-label="Add task"
           />
         </div>
@@ -433,9 +500,10 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
               enterKeyHint="enter"
               disabled={isReadOnly}
               value={task.text}
+              highlight={highlightFor(task.id)}
               onChange={(e) => handleTaskTextChange(index, task.id, e.target.value)}
               onKeyDown={(e) => handleActiveTaskKeyDown(e, index, task.id)}
-              className="flex-1 min-w-0 p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] sm:text-base text-[#213A50] dark:text-[#E8EEF3] leading-relaxed"
+              className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] sm:text-base text-[#213A50] dark:text-[#E8EEF3] leading-relaxed"
             />
 
             {/* Delete button (visible on mobile touch, hover on desktop) */}
@@ -462,12 +530,12 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
               type="button"
               onClick={() => setIsCompletedCollapsed((prev) => !prev)}
               className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#6E8092] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors cursor-pointer"
-              aria-expanded={!isCompletedCollapsed}
+              aria-expanded={showCompleted}
             >
               <ChevronDown
                 size={14}
                 className={`transition-transform duration-200 ${
-                  isCompletedCollapsed ? '-rotate-90' : ''
+                  !showCompleted ? '-rotate-90' : ''
                 }`}
               />
               <span>Completed ({completedTasks.length})</span>
@@ -484,7 +552,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             )}
           </div>
 
-          {!isCompletedCollapsed && (
+          {showCompleted && (
             <div className="space-y-1">
               {completedTasks.map((task) => (
                 <div
@@ -505,7 +573,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
 
                   {/* Non-editable Strikethrough Text: cannot edit text, only untickable */}
                   <span className="flex-1 min-w-0 break-words text-[15px] sm:text-base line-through text-[#8a9ba8] dark:text-[#627788] select-text cursor-default leading-relaxed">
-                    {task.text}
+                    <HighlightedText text={task.text} {...highlightFor(task.id)} />
                   </span>
 
                   {/* Delete completed task button (visible on mobile touch, hover on desktop) */}

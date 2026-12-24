@@ -19,6 +19,8 @@ import {
   saveStoredFolders,
   SYSTEM_FOLDERS,
   INITIAL_NOTES,
+  isWelcomeContent,
+  INITIAL_FOLDERS,
   isChecklistNote,
   hasRichNoteContent,
   isUneditedDraftNote,
@@ -44,7 +46,11 @@ import {
   resolveNotePair,
   purgeNoteInCloud,
   setCloudWriteListener,
+  reencryptUnreadable,
+  LOCKED_FOLDER,
 } from '../utils/supabaseSync';
+import { describeBoard, EMPTY_BOARD } from '../utils/whiteboard';
+import { deriveKeyFromPassword, deriveKeyFromRecovery, openNotesKey } from '../utils/crypto';
 import { calibrateServerClock, serverNow } from '../utils/clock';
 import {
   setSyncUser,
@@ -53,18 +59,47 @@ import {
   setSyncWatermark,
   recordPurgedNote,
   forgetSyncBase,
+  forgetBaseText,
   getPurgedAt,
+  hasLocalChanges,
 } from '../utils/syncState';
+import {
+  addGuestNotes,
+  countUnsyncedNotes,
+  enterAccount,
+  getNotesOwner,
+  GUEST,
+  guestNotesToAskAbout,
+  keepGuestNotesSeparate,
+  keepNotesWithoutAccount,
+  leaveAccount,
+  onNotesOwnerChangedElsewhere,
+  Space,
+} from '../utils/accountSpace';
 import {
   exportSingleNote,
   exportNotesAsZip,
   parseImportedFiles,
 } from '../utils/noteExportImport';
-import { promptBiometricAuth } from '../utils/biometrics';
+import {
+  createNoteLock,
+  isSealedNote,
+  lockWithKey,
+  noteKind,
+  NoteLock,
+  openSealedNote,
+  openWithPassword,
+  PlainNote,
+  sealNote,
+} from '../utils/lockedNote';
+import { forgetNoteKey, readNoteKey, saveNoteKey } from '../utils/noteKeys';
+import { forgetVersions, getVersions, NoteVersion, recordChange } from '../utils/noteHistory';
+import { isStorageHealthy, onStorageHealth } from '../utils/noteStore';
 import {
   syncNoteToAndroidWidget,
   syncPendingWidgetToggles,
   syncThemeToAndroid,
+  hasWidgets,
   getWidgetPinnedNoteId,
   setWidgetPinnedNoteId,
   consumePendingWidgetLaunch,
@@ -99,7 +134,6 @@ interface NotesContextType {
   pinnedNotes: Note[];
   unpinnedNotes: Note[];
   currentFolder: Folder | undefined;
-  isFolderPickerOpen: boolean;
 
   // Multi-selection state & actions
   isSelectionMode: boolean;
@@ -126,7 +160,6 @@ interface NotesContextType {
   setSearchQuery: (query: string) => void;
   setViewMode: (mode: ViewMode) => void;
   setMobileView: (view: 'list' | 'editor') => void;
-  setIsFolderPickerOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   toggleTheme: () => void;
 
@@ -154,6 +187,10 @@ interface NotesContextType {
   removeNotePassword: (noteId: string, password: string) => Promise<boolean>;
   relockNote: (noteId: string) => void;
 
+  /** Earlier versions of a note kept on this device, newest first and readable */
+  getNoteVersions: (noteId: string) => Promise<NoteVersion[]>;
+  restoreNoteVersion: (version: NoteVersion) => void;
+
   // Android Widget Pinning
   widgetPinnedNoteId: string | null;
   toggleWidgetPinnedNote: (noteId: string) => void;
@@ -173,9 +210,29 @@ interface NotesContextType {
 
   // Cloud Synchronization
   syncWithCloud: (showIndicator?: boolean, force?: boolean) => Promise<void>;
+
+  // Switching accounts
+  /** Uploads what's left; tells how many notes still aren't in the cloud and if it was reached. */
+  syncBeforeSignOut: () => Promise<{ unsynced: number; synced: boolean }>;
+  /** Call right after signing out: removes the account's notes from this device. */
+  removeAccountNotes: () => Promise<void>;
+  /** Call right after deleting the account: its notes stay on this device. */
+  detachAccountNotes: () => Promise<void>;
+  /** Notes written while signed out, waiting for the user to choose if this account gets them. */
+  guestNotesCount: number;
+  answerGuestNotes: (add: boolean) => Promise<void>;
+
+  /** Notes in the cloud that the current key can't open (saved with an earlier password). */
+  unreadableCount: number;
+  /** False while notes can't be saved on this device, usually because it's full */
+  storageOk: boolean;
+  unreadableFolderCount: number;
+  /** Opens them with an earlier password. Returns how many were recovered. */
+  openWithEarlierPassword: (password: string) => Promise<number>;
 }
 
-export async function hashNotePassword(password: string, salt: string = ''): Promise<string> {
+/** How notes were locked before v0.4.5. Only used to recognise the password, then the note is encrypted. */
+async function hashNotePassword(password: string, salt: string = ''): Promise<string> {
   const encoder = new TextEncoder();
   const data = encoder.encode(salt ? `texo_salt:${salt}:${password}` : password);
   const hashBuffer = await crypto.subtle.digest('SHA-256', data);
@@ -184,12 +241,32 @@ export async function hashNotePassword(password: string, salt: string = ''): Pro
     .join('');
 }
 
+/** A locked note whose password was entered: its text lives only here, in memory */
+interface OpenedNote {
+  plain: PlainNote;
+  title: string;
+  lock: NoteLock;
+  /** The encrypted text `plain` was last read from or written to */
+  sealed?: string;
+}
+const CONTENT_FIELDS = ['title', 'content', 'plainTextPreview', 'drawingStrokes', 'isChecklist'] as const;
+const pickPlain = (n: Note): PlainNote => ({
+  content: n.content,
+  plainTextPreview: n.plainTextPreview,
+  drawingStrokes: n.drawingStrokes,
+  isChecklist: isChecklistNote(n),
+  previousContentBackup: n.previousContentBackup,
+});
+
 const NotesContext = createContext<NotesContextType | undefined>(undefined);
 
 const WELCOME_NOTE_ID = 'note-welcome';
 const FULL_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 
 export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  // Whose notes are loaded: an account id, or GUEST for notes written while signed out
+  const [notesOwner, setNotesOwner] = useState<string>(() => getNotesOwner());
+  const [guestNotesCount, setGuestNotesCount] = useState<number>(() => guestNotesToAskAbout(notesOwner));
   const [notes, setNotes] = useState<Note[]>(() => loadStoredNotes());
   const [folders, setFolders] = useState<Folder[]>(() => loadStoredFolders());
   const [selectedFolderId, setSelectedFolderIdState] = useState<string>('default');
@@ -203,10 +280,13 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return true;
   });
   const [mobileView, setMobileViewState] = useState<'list' | 'editor'>('list');
-  const [isFolderPickerOpen, setIsFolderPickerOpen] = useState<boolean>(false);
   const [isSelectionMode, setIsSelectionMode] = useState<boolean>(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([]);
   const [unlockedNoteIds, setUnlockedNoteIds] = useState<Set<string>>(new Set());
+  const openedRef = useRef(new Map<string, OpenedNote>());
+  const [openedVersion, setOpenedVersion] = useState(0);
+  const sealingRef = useRef(new Set<string>());
+  const unsealedEditsRef = useRef(new Set<string>());
   const [pendingTrashDelete, setPendingTrashDelete] = useState<PendingTrashDelete>(null);
   const [widgetPinnedNoteId, setWidgetPinnedNoteIdState] = useState<string | null>(() => getWidgetPinnedNoteId());
   const [importedSharedToast, setImportedSharedToast] = useState<string | null>(null);
@@ -223,7 +303,12 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return 'light';
   });
 
-  const { user, setSyncStatus, encryptionKey } = useAuth();
+  const { user: authUser, setSyncStatus, encryptionKey } = useAuth();
+  // Everything below only syncs while the loaded notes belong to the signed-in account
+  const user = authUser && authUser.id === notesOwner ? authUser : null;
+  // Lets work that finishes after an account switch notice it and stop
+  const syncedAccountRef = useRef<string | null>(null);
+  syncedAccountRef.current = user ? user.id : null;
   const encryptionKeyRef = useRef<CryptoKey | null>(encryptionKey);
   encryptionKeyRef.current = encryptionKey;
 
@@ -281,19 +366,33 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   }, [flushCloudTimerForNote, discardDrafts]);
 
   const isSyncingRef = useRef(false);
+  const syncingAccountRef = useRef<string | null>(null);
+  const lastSyncOkRef = useRef(false);
+  const unreadableRef = useRef<Map<string, number>>(new Map());
+  const [unreadableCount, setUnreadableCount] = useState(0);
+  const [storageOk, setStorageOk] = useState(isStorageHealthy);
+  useEffect(() => onStorageHealth(setStorageOk), []);
   const lastSyncTimeRef = useRef<number>(0);
   const lastFullSyncAtRef = useRef<number>(0);
 
   // Fast, reliable bidirectional cloud synchronization
   const syncPromiseRef = useRef<Promise<void> | null>(null);
   const syncWithCloud = useCallback(async (showIndicator = false, force = false): Promise<void> => {
+    const isCurrent = () => Boolean(user) && syncedAccountRef.current === user?.id;
     if (!user || !encryptionKeyRef.current) return;
-    // A sync is already running: let callers await that one instead of racing it
-    if (isSyncingRef.current) return syncPromiseRef.current ?? undefined;
+    while (isSyncingRef.current) {
+      // A sync is already running: let callers await that one instead of racing it
+      if (syncingAccountRef.current === user.id) return syncPromiseRef.current ?? undefined;
+      // It belongs to the previous account: let it stop first
+      await syncPromiseRef.current;
+    }
+    if (!isCurrent() || !encryptionKeyRef.current) return;
     // Debounce rapid repeated sync calls unless explicitly forced
     if (!force && Date.now() - lastSyncTimeRef.current < 2000) return;
 
     isSyncingRef.current = true;
+    syncingAccountRef.current = user.id;
+    lastSyncOkRef.current = false;
     let resolveRun: () => void = () => {};
     syncPromiseRef.current = new Promise<void>((resolve) => { resolveRun = resolve; });
     if (showIndicator) setSyncStatus('syncing');
@@ -301,7 +400,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     // If a request hangs, don't keep showing "syncing" forever — but don't claim "synced" either
     const safetyTimer = setTimeout(() => {
-      setSyncStatus('error');
+      if (isCurrent()) setSyncStatus('error');
     }, 30000);
 
     try {
@@ -320,6 +419,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         ),
         fetchUserFolders(encryptionKeyRef.current, foldersRef.current),
       ]);
+      if (!isCurrent()) return;
 
       const isLegacySampleSet =
         fetched.full &&
@@ -332,6 +432,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           deleteNoteFromCloud('note-roadmap'),
           deleteNoteFromCloud('note-weekend-ideas'),
         ]);
+        if (!isCurrent()) return;
         fetched.notes = INITIAL_NOTES;
       }
 
@@ -345,7 +446,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (fetched.full && localWelcome && !fetched.notes.some((n) => n.id === WELCOME_NOTE_ID)) {
         const isUntouchedSeed =
           !!welcomeSeed &&
-          localWelcome.content === welcomeSeed.content &&
+          isWelcomeContent(localWelcome.content) &&
           localWelcome.title === welcomeSeed.title;
         if (isUntouchedSeed || localWelcome.isTrash) {
           if (fetched.notes.length > 0 || localWelcome.isTrash) {
@@ -362,10 +463,21 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       }
 
       const { merged: mergedNotes, toUpload: mergedToUpload } = mergeNotes(persistedLocalNotes, fetched);
+      if (fetched.full) {
+        // The ones being saved again from this device's copy are fixed by that
+        const repaired = new Set(mergedToUpload.map((n) => n.id));
+        unreadableRef.current = new Map([...fetched.unreadable].filter(([id]) => !repaired.has(id)));
+        setUnreadableCount(unreadableRef.current.size);
+      }
       // Never upload the untouched shared-id seed note
       const notesToUpload = mergedToUpload.filter((n) => n.id !== WELCOME_NOTE_ID);
+      // A brand-new account starts with the welcome note and starter folders
+      const isNewAccount =
+        fetched.full && fetched.notes.length === 0 && fetched.unreadable.size === 0 && remoteFolders.length === 0 &&
+        mergedNotes.length === 0 && foldersRef.current.length === 0;
+      if (isNewAccount) mergedNotes.push(...INITIAL_NOTES);
       const { merged: mergedFolders, toUpload: foldersToUpload } = mergeFolders(
-        foldersRef.current,
+        isNewAccount ? INITIAL_FOLDERS : foldersRef.current,
         remoteFolders
       );
 
@@ -379,6 +491,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       setFolders(mergedFolders);
       lastSyncTimeRef.current = Date.now();
       if (fetched.full) lastFullSyncAtRef.current = Date.now();
+      else if (fetched.unreadable.size > 0) lastFullSyncAtRef.current = 0; // Recount with the next sync
       if (fetched.maxServerTs > 0) setSyncWatermark(Math.max(watermark, fetched.maxServerTs));
       flushSyncBase();
 
@@ -390,13 +503,16 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           batchUpsertFoldersToCloud(foldersToUpload, user.id, encryptionKeyRef.current),
         ]);
         uploadsOk = notesOk && foldersOk;
+        if (!isCurrent()) return;
         flushSyncBase();
       }
       clearTimeout(safetyTimer);
-      setSyncStatus(uploadsOk ? 'synced' : 'error');
+      lastSyncOkRef.current = uploadsOk;
+      setSyncStatus(uploadsOk && unreadableRef.current.size === 0 ? 'synced' : 'error');
     } catch (err) {
       clearTimeout(safetyTimer);
       console.warn('Sync error:', err);
+      if (!isCurrent()) return;
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         setSyncStatus('offline');
       } else {
@@ -484,6 +600,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           try {
             const row = payload.new as DbNote;
             const remoteNote = await dbToNote(row, encryptionKeyRef.current);
+            if (!isMounted || syncedAccountRef.current !== user.id) return;
             const st = Number(row.server_updated_at) || undefined;
             const toUpload: Note[] = [];
             setNotes(prev => {
@@ -506,7 +623,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
               const localNote = prev[idx];
               if (localNote.isDraft) return prev;
               // Safety guard: if local note has rich content, do NOT let remote turn it into a checklist or wipe content
-              if (hasRichNoteContent(localNote.content) && !hasRichNoteContent(remoteNote.content)) {
+              if (!isSealedNote(localNote) && hasRichNoteContent(localNote.content) && !hasRichNoteContent(remoteNote.content)) {
                 return prev;
               }
               const res = resolveNotePair(localNote, remoteNote, st);
@@ -546,6 +663,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
           try {
             const remoteFolder = await dbToFolder(payload.new as DbFolder, encryptionKeyRef.current);
+            if (!isMounted || syncedAccountRef.current !== user.id) return;
             if (!remoteFolder || !remoteFolder.name || !remoteFolder.name.trim() || remoteFolder.id === 'default' || remoteFolder.id === 'checklists' || remoteFolder.id === 'trash') {
               return;
             }
@@ -609,6 +727,22 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (resumeHandle?.remove) resumeHandle.remove();
     };
   }, [applyPendingWidgetOps]);
+
+  // Mac widget: pick up its changes as they happen, and open the checklist clicked on it
+  useEffect(() => {
+    const widget = window.electronAPI?.widget;
+    if (!widget) return;
+    const stopWake = widget.onWake(() => applyPendingWidgetOps());
+    const stopLaunch = widget.onLaunch(() => processPendingWidgetLaunchRef.current());
+    return () => {
+      stopWake();
+      stopLaunch();
+    };
+  }, [applyPendingWidgetOps]);
+
+  // The Mac app keeps running with its window closed, so lock unlocked notes again when that happens
+  const closeOpenedRef = useRef<(ids: string[]) => void>(() => {});
+  useEffect(() => window.electronAPI?.onWindowHidden?.(() => closeOpenedRef.current([...openedRef.current.keys()])), []);
 
   // Fast background auto-sync whenever the window regains focus, becomes visible, or network comes online
   useEffect(() => {
@@ -685,8 +819,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     if (Capacitor.isNativePlatform()) {
       StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
       StatusBar.setBackgroundColor({ color: theme === 'dark' ? '#151E28' : '#F2ECE0' }).catch(() => {});
-      syncThemeToAndroid(theme);
     }
+    syncThemeToAndroid(theme);
   }, [theme]);
 
   // Auto-purge notes in Recently Deleted older than 7 days
@@ -711,24 +845,29 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return () => clearInterval(interval);
   }, [user]);
 
+  // Another tab may have switched accounts: never save these notes over that account's
+  const saveNotes = useCallback((toSave: Note[]) => {
+    if (getNotesOwner() === notesOwner) saveStoredNotes(toSave, notesOwner);
+  }, [notesOwner]);
+
   // Snappy debounced persistence: never blocks typing or UI updates
   useEffect(() => {
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
-      saveStoredNotes(notes);
+      saveNotes(notes);
     }, 250);
 
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     };
-  }, [notes]);
+  }, [notes, saveNotes]);
 
   // Flush pending save on window blur / hide
   useEffect(() => {
     const handleFlush = () => {
       if (saveTimerRef.current) {
         clearTimeout(saveTimerRef.current);
-        saveStoredNotes(notes);
+        saveNotes(notes);
       }
       if (user && encryptionKeyRef.current) {
         for (const noteId of Object.keys(cloudSaveTimers.current)) {
@@ -749,12 +888,131 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       window.removeEventListener('pagehide', handleFlush);
       window.removeEventListener('blur', handleFlush);
     };
-  }, [notes, user]);
+  }, [notes, user, saveNotes]);
 
   // Persist folders
   useEffect(() => {
-    saveStoredFolders(folders);
-  }, [folders]);
+    if (getNotesOwner() === notesOwner) saveStoredFolders(folders, notesOwner);
+  }, [folders, notesOwner]);
+
+  // Shows another space's notes, leaving nothing of the previous one open, selected or waiting
+  const showSpace = useCallback((owner: string, space: Space) => {
+    syncedAccountRef.current = null;
+    Object.values(cloudSaveTimers.current).forEach(clearTimeout);
+    cloudSaveTimers.current = {};
+    lastSyncTimeRef.current = 0;
+    lastFullSyncAtRef.current = 0;
+    notesRef.current = space.notes;
+    foldersRef.current = space.folders;
+    setNotes(space.notes);
+    setFolders(space.folders);
+    setNotesOwner(owner);
+    setGuestNotesCount(guestNotesToAskAbout(owner));
+    unreadableRef.current = new Map();
+    setUnreadableCount(0);
+    setActiveNoteIdState(null);
+    setMobileViewState('list');
+    setSelectedFolderIdState('default');
+    setSearchQuery('');
+    setIsSelectionMode(false);
+    setSelectedNoteIds([]);
+    setUnlockedNoteIds(new Set());
+    openedRef.current.clear();
+    setPendingTrashDelete(null);
+    setWidgetPinnedNoteId(null);
+    setWidgetPinnedNoteIdState(null);
+  }, []);
+
+  // Signed in to an account whose notes aren't the ones loaded: swap them
+  const switchingRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!authUser || authUser.id === notesOwner || switchingRef.current === authUser.id) return;
+    if (getNotesOwner() !== notesOwner) {
+      window.location.reload(); // Another tab already switched
+      return;
+    }
+    switchingRef.current = authUser.id;
+    const userId = authUser.id;
+    enterAccount(userId, { notes: notesRef.current, folders: foldersRef.current })
+      .then((space) => showSpace(userId, space))
+      .catch((err) => {
+        // Storage is full. Nothing was changed, and nothing syncs while the notes are someone else's
+        console.error("Couldn't switch accounts:", err);
+        setSyncStatus('error');
+      })
+      .finally(() => {
+        switchingRef.current = null;
+      });
+  }, [authUser, notesOwner, showSpace, setSyncStatus]);
+
+  // Another tab signed in or out: load the notes that belong here now
+  useEffect(() => onNotesOwnerChangedElsewhere(() => window.location.reload()), []);
+
+  const syncBeforeSignOut = useCallback(async () => {
+    if (!user) return { unsynced: 0, synced: true };
+    setActiveNoteId(null);
+    const work = (async () => {
+      await applyPendingWidgetOps();
+      await new Promise((resolve) => setTimeout(resolve, 50)); // let widget changes reach the notes
+      Object.values(cloudSaveTimers.current).forEach(clearTimeout);
+      cloudSaveTimers.current = {};
+      await syncWithCloud(true, true);
+      return lastSyncOkRef.current;
+    })();
+    const giveUp = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 20000));
+    const synced = Boolean(encryptionKeyRef.current) && (await Promise.race([work, giveUp]));
+    const unsynced = countUnsyncedNotes(user.id, notesRef.current);
+    // Readable here but not in the cloud: this is the only copy that can be opened
+    const onlyHere = notesRef.current.filter((n) => unreadableRef.current.has(n.id) && !hasLocalChanges(n)).length;
+    return { unsynced: unsynced + onlyHere, synced };
+  }, [user, setActiveNoteId, applyPendingWidgetOps, syncWithCloud]);
+
+  const removeAccountNotes = useCallback(async () => {
+    if (notesOwner !== GUEST) showSpace(GUEST, await leaveAccount(notesOwner));
+  }, [notesOwner, showSpace]);
+
+  const detachAccountNotes = useCallback(async () => {
+    if (notesOwner === GUEST) return;
+    const live = { notes: notesRef.current, folders: foldersRef.current };
+    showSpace(GUEST, await keepNotesWithoutAccount(notesOwner, live));
+  }, [notesOwner, showSpace]);
+
+  const openWithEarlierPassword = useCallback(async (password: string) => {
+    const key = encryptionKeyRef.current;
+    if (!user?.email || !key) return 0;
+    const passwordKey = await deriveKeyFromPassword(password, user.email);
+    const record = user.user_metadata?.texo_key;
+    const savedKey = record ? await openNotesKey(record, passwordKey) : null;
+    const recovery = user.user_metadata?.texo_recovery;
+    const recoveryKey = recovery ? await deriveKeyFromRecovery(password, user.email) : null;
+    const recoveredKey = recoveryKey ? await openNotesKey(recovery, recoveryKey) : null;
+    const keys = [passwordKey, savedKey, recoveredKey].filter((k): k is CryptoKey => k !== null);
+    const opened = await reencryptUnreadable(user.id, key, keys);
+    if (opened > 0 && syncedAccountRef.current === user.id) {
+      lastFullSyncAtRef.current = 0;
+      await syncWithCloud(true, true);
+    }
+    return opened;
+  }, [user, syncWithCloud]);
+
+  const answerGuestNotes = useCallback(async (add: boolean) => {
+    if (!add) {
+      keepGuestNotesSeparate();
+      setGuestNotesCount(0);
+      return;
+    }
+    if (!user) return;
+    // Get the account's own notes first, so a note with the same id isn't overwritten
+    await syncWithCloud(true, true);
+    if (syncedAccountRef.current !== user.id) return;
+    const next = await addGuestNotes(user.id, { notes: notesRef.current, folders: foldersRef.current });
+    notesRef.current = next.notes;
+    foldersRef.current = next.folders;
+    setFolders(next.folders);
+    setNotes(next.notes);
+    setGuestNotesCount(0);
+    syncWithCloud(true, true);
+  }, [user, syncWithCloud]);
 
   const toggleTheme = useCallback(() => {
     setTheme(prev => (prev === 'light' ? 'dark' : 'light'));
@@ -789,7 +1047,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         const matchesTitle = note.title.toLowerCase().includes(query);
         const matchesSnippet = note.plainTextPreview.toLowerCase().includes(query);
         // Strip HTML tags so entire note body text is searched
-        const cleanBody = note.content.replace(/<[^>]*>/g, ' ').toLowerCase();
+        const cleanBody = isSealedNote(note) ? '' : note.content.replace(/<[^>]*>/g, ' ').toLowerCase();
         const matchesBody = cleanBody.includes(query);
 
         return matchesTitle || matchesSnippet || matchesBody;
@@ -801,12 +1059,14 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       } else {
         if (note.isTrash) return false;
         const noteFolder = note.folderId || 'default';
-        const isChecklist = isChecklistNote(note);
+        const kind = noteKind(note);
+        const isChecklist = kind === 'checklist';
 
         if (selectedFolderId === 'default') {
-          // Main Notes section contains EVERY note that is not a checklist
-          if (isChecklist) return false;
-          return true;
+          // Main Notes section contains EVERY note that is not a checklist or a whiteboard
+          return kind === 'note';
+        } else if (selectedFolderId === 'whiteboards') {
+          return kind === 'whiteboard';
         } else if (selectedFolderId === 'checklists') {
           // Checklists section contains EVERY checklist
           if (!isChecklist) return false;
@@ -837,8 +1097,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       return sharedPreviewNote;
     }
     if (!activeNoteId) return null;
-    return notes.find(n => n.id === activeNoteId) || null;
-  }, [notes, activeNoteId, sharedPreviewNote]);
+    const note = notes.find(n => n.id === activeNoteId) || null;
+    const opened = note && unlockedNoteIds.has(note.id) ? openedRef.current.get(note.id) : undefined;
+    return note && opened ? { ...note, ...opened.plain, title: opened.title } : note;
+  }, [notes, activeNoteId, sharedPreviewNote, unlockedNoteIds, openedVersion]);
 
   // Only update active note if an active note is no longer in the list (e.g. moved or deleted)
   useEffect(() => {
@@ -856,6 +1118,26 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   // Create new note (kept as unsaved local draft until user makes first real edit or drawing)
   const createNote = useCallback((folderId?: string): Note => {
     triggerHaptic();
+    if (folderId === 'whiteboards' || (!folderId && selectedFolderId === 'whiteboards')) {
+      // Shown in their own section, but kept in a normal folder so older versions list them too
+      const board: Note = {
+        id: `note-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        ...describeBoard('Whiteboard', []),
+        drawingStrokes: EMPTY_BOARD,
+        folderId: 'default',
+        isChecklist: false,
+        isDraft: true,
+        isPinned: false,
+        isTrash: false,
+        createdAt: serverNow(),
+        updatedAt: serverNow(),
+      };
+      setSelectedFolderIdState('whiteboards');
+      setNotes(prev => [board, ...prev.filter(n => !n.isDraft)]);
+      setActiveNoteIdState(board.id);
+      setMobileView('editor');
+      return board;
+    }
     const isChecklistTarget =
       folderId === 'checklists' || (!folderId && selectedFolderId === 'checklists');
     const targetFolder =
@@ -895,11 +1177,16 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return newNote;
   }, [selectedFolderId, setMobileView]);
 
-  // Update note
-  const updateNote = useCallback((id: string, updates: Partial<Note>) => {
+  // Changes a stored note. For a locked one, only code that has just encrypted it may touch its text.
+  const applyUpdate = useCallback((id: string, requested: Partial<Note>, isSealing = false) => {
     setNotes(prev =>
       prev.map(note => {
         if (note.id === id) {
+          let updates = requested;
+          if (isSealedNote(note) && !isSealing) {
+            updates = { ...requested };
+            CONTENT_FIELDS.forEach((field) => delete updates[field]);
+          }
           const hasContentChanged =
             (updates.content !== undefined && updates.content !== note.content) ||
             (updates.title !== undefined && updates.title !== note.title) ||
@@ -932,7 +1219,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
           // Strict type isolation: if a note has rich content or drawing strokes, it is NEVER a checklist
           const willHaveRichContent = updates.content !== undefined ? hasRichNoteContent(updates.content) : hasRichNoteContent(note.content);
-          const hasDrawing = Boolean((updates.drawingStrokes ?? note.drawingStrokes) && (updates.drawingStrokes ?? note.drawingStrokes) !== '[]' && (updates.drawingStrokes ?? note.drawingStrokes) !== '{}');
+          const strokes = 'drawingStrokes' in updates ? updates.drawingStrokes : note.drawingStrokes;
+          const hasDrawing = Boolean(strokes && strokes !== '[]' && strokes !== '{}');
           const finalIsChecklist = (willHaveRichContent || hasDrawing) ? false : (updates.isChecklist ?? note.isChecklist);
           const finalFolderId = (finalIsChecklist === false && (updates.folderId === 'checklists' || note.folderId === 'checklists'))
             ? 'default'
@@ -943,7 +1231,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
             ...updates,
             isChecklist: finalIsChecklist,
             folderId: finalFolderId,
-            previousContentBackup,
+            previousContentBackup: isSealing ? updates.previousContentBackup : previousContentBackup,
             updatedAt: newUpdatedAt,
           };
 
@@ -985,6 +1273,72 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     );
   }, [user]);
 
+  // Encrypts what's in an opened note and stores that. Edits made meanwhile are included in another round.
+  const sealOpenedNote = useCallback(async (id: string, extra: Partial<Note> = {}) => {
+    unsealedEditsRef.current.add(id);
+    if (sealingRef.current.has(id)) return;
+    sealingRef.current.add(id);
+    try {
+      while (unsealedEditsRef.current.delete(id)) {
+        const opened = openedRef.current.get(id);
+        if (!opened) return;
+        const { plain, title } = opened;
+        const sealed = await sealNote(title, plain, opened.lock);
+        if (openedRef.current.get(id) !== opened) return; // Its lock was removed, or the account switched
+        opened.sealed = sealed.drawingStrokes;
+        applyUpdate(id, { ...sealed, ...extra, title }, true);
+      }
+    } finally {
+      sealingRef.current.delete(id);
+    }
+  }, [applyUpdate]);
+
+  // Update note
+  const updateNote = useCallback((id: string, updates: Partial<Note>) => {
+    const opened = openedRef.current.get(id);
+    if (!opened) return applyUpdate(id, updates);
+    const { title, content, plainTextPreview, drawingStrokes, isChecklist, ...rest } = updates;
+    if (CONTENT_FIELDS.some((field) => field in updates)) {
+      const plain = { ...opened.plain };
+      if (content !== undefined) plain.content = content;
+      if (plainTextPreview !== undefined) plain.plainTextPreview = plainTextPreview;
+      if ('drawingStrokes' in updates) plain.drawingStrokes = drawingStrokes;
+      if (isChecklist !== undefined) plain.isChecklist = isChecklist;
+      const isChanged =
+        (title !== undefined && title !== opened.title) ||
+        (Object.keys(plain) as (keyof PlainNote)[]).some((field) => plain[field] !== opened.plain[field]);
+      opened.plain = plain;
+      opened.title = title ?? opened.title;
+      if (isChanged) {
+        setOpenedVersion((v) => v + 1);
+        // With its own time given, it's the same version in a newer format: stored with the next edit
+        if (rest.updatedAt === undefined) sealOpenedNote(id);
+      }
+      delete rest.updatedAt;
+    }
+    if (Object.keys(rest).length > 0) applyUpdate(id, rest);
+  }, [applyUpdate, sealOpenedNote]);
+
+  // An opened note changed on another device: show that, or close it if its password was changed there
+  useEffect(() => {
+    openedRef.current.forEach(async (opened, id) => {
+      if (sealingRef.current.has(id)) return;
+      const note = notes.find((n) => n.id === id);
+      if (note && note.drawingStrokes === opened.sealed) return;
+      const plain = note && isSealedNote(note) ? await openSealedNote(note, opened.lock.key) : null;
+      if (openedRef.current.get(id) !== opened || sealingRef.current.has(id)) return;
+      if (note && plain) {
+        opened.plain = plain;
+        opened.title = note.title;
+        opened.sealed = note.drawingStrokes;
+      } else {
+        openedRef.current.delete(id);
+        setUnlockedNoteIds((prev) => new Set([...prev].filter((x) => x !== id)));
+      }
+      setOpenedVersion((v) => v + 1);
+    });
+  }, [notes]);
+
   // Opens a specific note/checklist by ID, automatically switching library/folder so Checklists never search inside Notes
   const openNoteFromWidget = useCallback((targetId: string, triggerQuickAdd = false) => {
     if (!targetId) return;
@@ -995,7 +1349,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     pendingWidgetOpenNoteIdRef.current = null;
-    const isTargetChecklist = isChecklistNote(targetNote);
+    const isTargetChecklist = noteKind(targetNote) === 'checklist';
     const targetFolder = targetNote.isTrash
       ? 'trash'
       : isTargetChecklist
@@ -1118,8 +1472,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       let plainSnippet = '';
       if (typeof document !== 'undefined') {
         try {
-          const tmp = document.createElement('div');
-          tmp.innerHTML = sharedData.content || '';
+          // Parsed without running anything in it: the link can come from anyone
+          const tmp = new DOMParser().parseFromString(sharedData.content || '', 'text/html').body;
           plainSnippet = (tmp.textContent || tmp.innerText || '').trim().substring(0, 150);
         } catch (_) {}
       }
@@ -1196,6 +1550,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
     setNotes((prev) => [permanentNote, ...prev]);
     setSharedPreviewNote(null);
+    // The section it belongs to, or it would close again straight away
+    if (noteKind(permanentNote) === 'whiteboard') setSelectedFolderIdState('whiteboards');
     setActiveNoteId(permanentNote.id);
     cleanShareUrl();
     setImportedSharedToast(`"${permanentNote.title}" saved to your notes`);
@@ -1210,7 +1566,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setMobileView('list');
   }, [setActiveNoteId]);
 
-  const hasInitialWidgetSyncCompletedRef = useRef(!Capacitor.isNativePlatform());
+  const hasInitialWidgetSyncCompletedRef = useRef(!hasWidgets());
 
   // Keep Android Home Screen Widget in sync with the user's latest checklist / note
   useEffect(() => {
@@ -1223,7 +1579,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
 
   // Wire up the widget-op applier: cloud pull first (when signed in), then replay remaining widget edits
   applyWidgetOpsRef.current = async () => {
-    if (!Capacitor.isNativePlatform()) return;
+    if (!hasWidgets()) return;
     if (user && encryptionKeyRef.current) {
       try {
         await syncWithCloud(false, true);
@@ -1362,7 +1718,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(n => {
         if (n.id === noteId) {
-          const isChecklist = isChecklistNote(n);
+          const isChecklist = noteKind(n) === 'checklist';
           // Strict type isolation: notes cannot be moved to checklists, checklists cannot be moved to notes
           if (!isChecklist && folderId === 'checklists') {
             return n;
@@ -1373,7 +1729,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           const updated: Note = {
             ...n,
             folderId,
-            isChecklist: isChecklist ? true : false,
+            isChecklist: isChecklist && !isSealedNote(n),
             updatedAt: serverNow(),
           };
           if (user) {
@@ -1471,6 +1827,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     async (formatType: 'markdown' | 'txt' | 'html' | 'pdf', specificNote?: Note) => {
       const targetNote = specificNote || activeNote;
       if (!targetNote) return;
+      if (isSealedNote(targetNote)) {
+        setImportedSharedToast('Unlock this note to export it');
+        return;
+      }
       await exportSingleNote(targetNote, formatType);
     },
     [activeNote]
@@ -1482,7 +1842,12 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       if (selectedNoteIds.length === 0) return;
       const idSet = new Set(selectedNoteIds);
       const selected = notesRef.current.filter((n) => idSet.has(n.id));
-      await exportNotesAsZip(selected, formatType);
+      const readable = selected.filter((n) => !n.isLocked);
+      const locked = selected.length - readable.length;
+      if (readable.length > 0) await exportNotesAsZip(readable, formatType);
+      if (locked > 0) {
+        setImportedSharedToast(locked === 1 ? '1 locked note was left out' : `${locked} locked notes were left out`);
+      }
       setIsSelectionMode(false);
       setSelectedNoteIds([]);
     },
@@ -1532,124 +1897,155 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     [selectedFolderId, user, setActiveNoteId]
   );
 
-  // Note Password Protection & Unlocking Callbacks
+  // Locked notes (see lockedNote.ts)
+  const setUnlocked = useCallback((noteId: string, isUnlocked: boolean) => {
+    setUnlockedNoteIds((prev) => {
+      const next = new Set(prev);
+      if (isUnlocked) next.add(noteId);
+      else next.delete(noteId);
+      return next;
+    });
+  }, []);
+
+  const closeOpenedNotes = useCallback((ids: string[]) => {
+    ids.forEach((id) => {
+      setUnlocked(id, false);
+      // The editor may still hand over its last change (a whiteboard does while closing)
+      const opened = openedRef.current.get(id);
+      setTimeout(() => {
+        setUnlockedNoteIds((prev) => {
+          if (!prev.has(id) && openedRef.current.get(id) === opened && !sealingRef.current.has(id)) openedRef.current.delete(id);
+          return prev;
+        });
+      }, 1500);
+    });
+  }, [setUnlocked]);
+  closeOpenedRef.current = closeOpenedNotes;
+
+  /** Encrypts a readable note, and removes every readable copy of it from this device. */
+  const encryptNote = useCallback(async (noteId: string, password: string, extra: Partial<Note>) => {
+    const lock = await createNoteLock(password);
+    const note = notesRef.current.find((n) => n.id === noteId);
+    if (!note || isSealedNote(note)) throw new Error("This note can't be locked right now. Try again.");
+    // Never replace the text before knowing that the password opens it again
+    const trial = await sealNote(note.title, pickPlain(note), lock);
+    const check = await openWithPassword({ ...note, ...trial }, password);
+    if (check?.plain.content !== note.content || check.plain.drawingStrokes !== note.drawingStrokes) {
+      throw new Error("Encrypting didn't work, so the note wasn't locked.");
+    }
+    const latest = notesRef.current.find((n) => n.id === noteId) ?? note;
+    openedRef.current.set(noteId, { plain: pickPlain(latest), title: latest.title, lock });
+    try {
+      await sealOpenedNote(noteId, extra);
+    } catch (err) {
+      openedRef.current.delete(noteId); // Still readable, so keep saving it as before
+      throw err;
+    }
+    forgetBaseText(noteId);
+    forgetVersions(noteId).catch(() => {});
+    saveNoteKey(noteId, lock.key);
+  }, [sealOpenedNote]);
+
+  const isEarlierPassword = async (note: Note, password: string) =>
+    note.passwordHash === (await hashNotePassword(password, note.id)) || note.passwordHash === (await hashNotePassword(password));
+
   const unlockNote = useCallback(async (noteId: string, password: string): Promise<boolean> => {
     const note = notesRef.current.find((n) => n.id === noteId);
-    if (!note || !note.passwordHash) return false;
-    const saltedHash = await hashNotePassword(password, noteId);
-    const legacyHash = await hashNotePassword(password);
-    if (note.passwordHash === saltedHash || note.passwordHash === legacyHash) {
-      if (note.passwordHash === legacyHash) {
-        updateNote(noteId, { passwordHash: saltedHash });
-      }
-      setUnlockedNoteIds((prev) => new Set(prev).add(noteId));
-      triggerHaptic();
-      return true;
+    if (!note) return false;
+    if (isSealedNote(note)) {
+      const result = await openWithPassword(note, password);
+      if (!result) return false;
+      openedRef.current.set(noteId, { ...result, title: note.title, sealed: note.drawingStrokes });
+      saveNoteKey(noteId, result.lock.key);
+    } else {
+      // Locked before notes were encrypted: do that now
+      if (!note.passwordHash || !(await isEarlierPassword(note, password))) return false;
+      await encryptNote(noteId, password, {});
     }
-    return false;
-  }, [updateNote]);
+    setUnlocked(noteId, true);
+    triggerHaptic();
+    return true;
+  }, [encryptNote, setUnlocked]);
 
   const unlockNoteWithBiometrics = useCallback(async (noteId: string): Promise<boolean> => {
     const note = notesRef.current.find((n) => n.id === noteId);
-    if (!note || !note.isLocked) return false;
-    const res = await promptBiometricAuth(`Unlock "${note.title || 'Note'}"`);
-    if (res && res.success === true) {
-      setUnlockedNoteIds((prev) => new Set(prev).add(noteId));
-      triggerHaptic();
-      return true;
+    if (!note || !isSealedNote(note)) return false;
+    const key = await readNoteKey(noteId, `Unlock "${note.title || 'Note'}"`);
+    if (!key) return false;
+    const plain = await openSealedNote(note, key);
+    const lock = lockWithKey(note, key);
+    if (!plain || !lock) {
+      await forgetNoteKey(noteId); // From an earlier password
+      return false;
     }
-    return false;
-  }, []);
+    openedRef.current.set(noteId, { plain, title: note.title, lock, sealed: note.drawingStrokes });
+    setUnlocked(noteId, true);
+    triggerHaptic();
+    return true;
+  }, [setUnlocked]);
 
   const lockNoteWithPassword = useCallback(
     async (noteId: string, password: string, hint?: string): Promise<void> => {
-      const hash = await hashNotePassword(password, noteId);
-      const now = serverNow();
-      updateNote(noteId, {
-        isLocked: true,
-        passwordHash: hash,
-        passwordHint: hint ? hint.trim() : undefined,
-        updatedAt: now,
-      });
-      setUnlockedNoteIds((prev) => {
-        const next = new Set(prev);
-        next.delete(noteId);
-        return next;
-      });
-
-      // Instantly upload lock metadata to cloud so cloud sync never strips the lock
-      if (user && encryptionKeyRef.current) {
-        const target = notesRef.current.find((n) => n.id === noteId);
-        if (target) {
-          upsertNoteToCloud(
-            {
-              ...target,
-              isLocked: true,
-              passwordHash: hash,
-              passwordHint: hint ? hint.trim() : undefined,
-              updatedAt: now,
-            },
-            user.id,
-            encryptionKeyRef.current
-          ).catch((err) => console.warn('Failed cloud lock upsert:', err));
-        }
-      }
-
+      await encryptNote(noteId, password, { passwordHint: hint?.trim() || undefined });
+      closeOpenedNotes([noteId]);
       triggerHaptic();
     },
-    [updateNote, user]
+    [encryptNote, closeOpenedNotes]
   );
 
   const removeNotePassword = useCallback(
     async (noteId: string, password: string): Promise<boolean> => {
       const note = notesRef.current.find((n) => n.id === noteId);
-      if (!note || !note.passwordHash) return false;
-      const saltedHash = await hashNotePassword(password, noteId);
-      const legacyHash = await hashNotePassword(password);
-      if (note.passwordHash === saltedHash || note.passwordHash === legacyHash) {
-        const now = serverNow();
-        updateNote(noteId, {
-          isLocked: false,
-          passwordHash: undefined,
-          passwordHint: undefined,
-          updatedAt: now,
-        });
-        setUnlockedNoteIds((prev) => {
-          const next = new Set(prev);
-          next.delete(noteId);
-          return next;
-        });
-
-        if (user && encryptionKeyRef.current) {
-          upsertNoteToCloud(
-            {
-              ...note,
-              isLocked: false,
-              passwordHash: undefined,
-              passwordHint: undefined,
-              updatedAt: now,
-            },
-            user.id,
-            encryptionKeyRef.current
-          ).catch((err) => console.warn('Failed cloud remove lock upsert:', err));
-        }
-
-        triggerHaptic();
-        return true;
+      if (!note) return false;
+      let plain: Partial<Note> = {};
+      if (isSealedNote(note)) {
+        const result = await openWithPassword(note, password);
+        if (!result) return false;
+        const opened = openedRef.current.get(noteId); // Has edits that may not be stored yet
+        plain = { ...(opened?.plain ?? result.plain), title: opened?.title ?? note.title };
+        openedRef.current.delete(noteId);
+        if (plain.isChecklist) plain.folderId = 'checklists';
+        forgetVersions(noteId).catch(() => {});
+        forgetNoteKey(noteId);
+      } else if (!note.passwordHash || !(await isEarlierPassword(note, password))) {
+        return false;
       }
-      return false;
+      applyUpdate(noteId, { ...plain, isLocked: false, passwordHash: undefined, passwordHint: undefined }, true);
+      setUnlocked(noteId, false);
+      triggerHaptic();
+      return true;
     },
-    [updateNote, user]
+    [applyUpdate, setUnlocked]
   );
 
   const relockNote = useCallback((noteId: string): void => {
-    setUnlockedNoteIds((prev) => {
-      const next = new Set(prev);
-      next.delete(noteId);
-      return next;
-    });
+    closeOpenedNotes([noteId]);
     triggerHaptic();
+  }, [closeOpenedNotes]);
+
+  // Version history
+  const getNoteVersions = useCallback(async (noteId: string): Promise<NoteVersion[]> => {
+    const versions = await getVersions(noteId);
+    const opened = openedRef.current.get(noteId);
+    const readable = await Promise.all(
+      versions.map(async (v) => {
+        if (!isSealedNote(v)) return v;
+        const plain = opened && (await openSealedNote(v, opened.lock.key));
+        return plain ? { ...v, ...plain } : null;
+      })
+    );
+    return readable.filter((v): v is NoteVersion => v !== null);
   }, []);
+
+  const restoreNoteVersion = useCallback((version: NoteVersion) => {
+    const note = notesRef.current.find((n) => n.id === version.noteId);
+    if (!note) return;
+    const { title, content, plainTextPreview, drawingStrokes, isChecklist } = version;
+    // What's there now becomes a version too, so restoring can be undone
+    recordChange(notesOwner, note, { ...note, title, content: `${content} `, drawingStrokes: isSealedNote(note) ? note.drawingStrokes : drawingStrokes }, true);
+    updateNote(version.noteId, { title, content, plainTextPreview, drawingStrokes, isChecklist });
+    triggerHaptic();
+  }, [notesOwner, updateNote]);
 
   // Auto-exit selection mode if active folder changes
   useEffect(() => {
@@ -1812,7 +2208,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     setNotes(prev =>
       prev.map(note => {
         if (idsToMove.has(note.id)) {
-          const isChecklist = isChecklistNote(note);
+          const isChecklist = noteKind(note) === 'checklist';
           // Strict type isolation: notes cannot be moved to checklists, checklists cannot be moved to notes
           if (!isChecklist && folderId === 'checklists') {
             return note;
@@ -1823,7 +2219,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           const updated: Note = {
             ...note,
             folderId,
-            isChecklist: isChecklist ? true : false,
+            isChecklist: isChecklist && !isSealedNote(note),
             updatedAt: serverNow(),
           };
           if (user) upsertNoteToCloud(updated, user.id, encryptionKeyRef.current);
@@ -1854,8 +2250,6 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         pinnedNotes,
         unpinnedNotes,
         currentFolder,
-        isFolderPickerOpen,
-        setIsFolderPickerOpen,
         isSelectionMode,
         selectedNoteIds,
         enterSelectionMode,
@@ -1900,6 +2294,8 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         lockNoteWithPassword,
         removeNotePassword,
         relockNote,
+        getNoteVersions,
+        restoreNoteVersion,
         widgetPinnedNoteId,
         toggleWidgetPinnedNote,
         importedSharedToast,
@@ -1910,6 +2306,15 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         sharedNoteLoading,
         sharedNoteError,
         syncWithCloud,
+        syncBeforeSignOut,
+        removeAccountNotes,
+        detachAccountNotes,
+        guestNotesCount: user ? guestNotesCount : 0,
+        answerGuestNotes,
+        unreadableCount: user ? unreadableCount : 0,
+        storageOk,
+        unreadableFolderCount: user ? folders.filter((f) => f.name === LOCKED_FOLDER).length : 0,
+        openWithEarlierPassword,
       }}
     >
       {children}

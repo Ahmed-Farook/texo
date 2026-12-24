@@ -3,6 +3,8 @@ import { AuthProvider } from './store/AuthContext';
 import { NotesProvider } from './store/NotesContext';
 import { Layout } from './components/Layout';
 import { AuthModal } from './components/Auth/AuthModal';
+import { deleteEverything } from './utils/noteStore';
+import { GuestNotesModal } from './components/Auth/GuestNotesModal';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -31,10 +33,11 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
     window.location.reload();
   };
 
-  handleReset = () => {
+  handleReset = async () => {
     try {
       localStorage.clear();
       sessionStorage.clear();
+      await deleteEverything();
     } catch (_) {}
     window.location.reload();
   };
@@ -77,6 +80,7 @@ function App() {
         <NotesProvider>
           <Layout />
           <AuthModal />
+          <GuestNotesModal />
         </NotesProvider>
       </AuthProvider>
     </ErrorBoundary>
