@@ -173,7 +173,8 @@ interface NotesContextType {
   togglePinNote: (id: string) => void;
   moveNoteToFolder: (noteId: string, folderId: string) => void;
 
-  createFolder: (name: string) => void;
+  /** Returns the new folder's id. Opens the folder unless `select` is false. */
+  createFolder: (name: string, options?: { select?: boolean }) => string | null;
   renameFolder: (id: string, newName: string) => void;
   deleteFolder: (id: string) => void;
   deleteFolders: (ids: string[]) => void;
@@ -1754,19 +1755,22 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     );
   }, [user]);
 
-  const createFolder = useCallback((name: string) => {
+  const createFolder = useCallback((name: string, options?: { select?: boolean }): string | null => {
     triggerHaptic();
     const trimmed = name.trim();
-    if (!trimmed) return;
+    if (!trimmed) return null;
     const newFolder: Folder = {
       id: `folder-${Date.now()}`,
       name: trimmed,
     };
     setFolders(prev => [...prev, newFolder]);
-    setSelectedFolderId(newFolder.id);
+    if (options?.select !== false) {
+      setSelectedFolderId(newFolder.id);
+    }
     if (user) {
       upsertFolderToCloud(newFolder, user.id, encryptionKeyRef.current);
     }
+    return newFolder.id;
   }, [user]);
 
   const renameFolder = useCallback((id: string, newName: string) => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditor, EditorContent } from '@tiptap/react';
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, Selection, TextSelection } from '@tiptap/pm/state';
@@ -19,6 +20,7 @@ import { useNotes } from '../../store/NotesContext';
 import { formatEditorDate } from '../../utils/dateUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { isTouchDevice } from '../../utils/device';
+import { getHistoryShortcut } from '../../utils/historyShortcut';
 import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { EditorToolbar } from './EditorToolbar';
@@ -33,6 +35,7 @@ import { LinkMenu, LinkModal, OpenedLink } from './LinkTools';
 import { DeviceUnlock, getDeviceUnlock } from '../../utils/noteKeys';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ChecklistEditor } from './ChecklistEditor';
+import { ConfirmDeleteModal } from '../common/ConfirmDeleteModal';
 import { isChecklistNote, hasRichNoteContent } from '../../utils/storage';
 import { parseChecklist } from '../../utils/checklistHtml';
 import { findMatches } from '../../utils/textSearch';
@@ -811,6 +814,13 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   const [drawingUndoTrigger, setDrawingUndoTrigger] = useState(0);
   const [drawingRedoTrigger, setDrawingRedoTrigger] = useState(0);
   const [drawingClearTrigger, setDrawingClearTrigger] = useState(0);
+  const [showClearDrawingsConfirm, setShowClearDrawingsConfirm] = useState(false);
+  const hasDrawings = Boolean(activeNote?.drawingStrokes && activeNote.drawingStrokes !== '[]');
+
+  // Never let an open confirmation apply to a different note
+  useEffect(() => {
+    setShowClearDrawingsConfirm(false);
+  }, [activeNote?.id]);
 
   // Editor scroll container ref to reset scroll position on note change
   const editorScrollContainerRef = useRef<HTMLDivElement>(null);
@@ -825,6 +835,40 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     src: string;
     strokes?: string | null;
   } | null>(null);
+
+  // Undo / redo drawings from the keyboard (typing mode is handled by TipTap itself)
+  const canUseDrawingShortcuts =
+    isPenMode &&
+    Boolean(activeNote && !activeNote.isTrash) &&
+    !isNoteLocked &&
+    !isSharedPreview &&
+    !isChecklistFile &&
+    !markupTarget &&
+    !showClearDrawingsConfirm;
+
+  useEffect(() => {
+    if (!canUseDrawingShortcuts) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const action = getHistoryShortcut(e);
+      if (!action) return;
+      // The desktop and mobile layouts each mount an editor; only the visible one responds
+      if (!editorScrollContainerRef.current?.offsetParent) return;
+      const target = e.target;
+      if (
+        target instanceof HTMLElement &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      if (action === 'redo') setDrawingRedoTrigger((c) => c + 1);
+      else setDrawingUndoTrigger((c) => c + 1);
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [canUseDrawingShortcuts]);
 
   const handleSaveMarkup = (newBase64: string, strokesJson: string) => {
     if (!markupTarget || !editor) return;
@@ -1551,7 +1595,8 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
         canDrawingRedo={canDrawingRedo}
         onDrawingUndo={() => setDrawingUndoTrigger((c) => c + 1)}
         onDrawingRedo={() => setDrawingRedoTrigger((c) => c + 1)}
-        onDrawingClear={() => setDrawingClearTrigger((c) => c + 1)}
+        hasDrawings={hasDrawings}
+        onDrawingClear={() => setShowClearDrawingsConfirm(true)}
       />
 
       {/* In-Note Search & Highlight Bar */}
@@ -2164,6 +2209,21 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
             }
           }}
         />
+      )}
+
+      {createPortal(
+        <ConfirmDeleteModal
+          isOpen={showClearDrawingsConfirm}
+          onClose={() => setShowClearDrawingsConfirm(false)}
+          onConfirm={() => {
+            setShowClearDrawingsConfirm(false);
+            setDrawingClearTrigger((c) => c + 1);
+          }}
+          title="Clear all drawings?"
+          message="This removes every drawing in this note. Your typed text stays."
+          confirmLabel="Clear All"
+        />,
+        document.body
       )}
 
       {/* Interactive Image Markup Modal */}

@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   Search,
+  Check,
   X,
   ChevronLeft,
   Cloud,
@@ -8,6 +9,7 @@ import {
   FileText,
   Plus,
   Folder,
+  FolderPlus,
   Trash2,
   Pin,
   RotateCcw,
@@ -39,6 +41,83 @@ interface NotesListProps {
   onOpenSettings?: () => void;
 }
 
+/** "New Folder..." row that turns into an inline name field */
+const NewFolderRow: React.FC<{ onCreate: (name: string) => void }> = ({ onCreate }) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [name, setName] = useState('');
+
+  const close = () => {
+    setIsOpen(false);
+    setName('');
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    close();
+    onCreate(trimmed);
+  };
+
+  if (!isOpen) {
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic();
+          setIsOpen(true);
+        }}
+        className="w-full px-3.5 py-2.5 flex items-center space-x-2.5 text-xs font-medium text-[#213A50] dark:text-[#7EAAD0] hover:bg-[#E5DCCB] dark:hover:bg-[#202E3C] transition-colors text-left"
+      >
+        <div className="w-6 h-6 rounded-md bg-[#213A50]/10 dark:bg-[#7EAAD0]/15 flex items-center justify-center shrink-0">
+          <FolderPlus size={14} className="text-[#213A50] dark:text-[#7EAAD0]" />
+        </div>
+        <span className="font-semibold">New Folder...</span>
+      </button>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="px-3.5 py-2 flex items-center space-x-2 bg-[#F2EAE0] dark:bg-[#16202B]">
+      <FolderPlus size={16} className="text-[#213A50] dark:text-[#7EAAD0] shrink-0" />
+      <input
+        type="text"
+        autoFocus
+        placeholder="Folder name..."
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') {
+            e.stopPropagation(); // cancel naming only, not the popup or note selection
+            close();
+          }
+        }}
+        className="w-full text-xs px-2.5 py-1 rounded bg-[#FAF6EF] dark:bg-[#1C2733] border border-[#DFD3C0] dark:border-[#2B3F54] text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/70 dark:placeholder-[#8AA0B4]/60 outline-none focus:border-[#213A50] dark:focus:border-[#7EAAD0]"
+      />
+      <button
+        type="submit"
+        disabled={!name.trim()}
+        title="Create folder"
+        className={`p-1.5 rounded-md transition-colors ${
+          name.trim()
+            ? 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95'
+            : 'text-neutral-400/60 dark:text-[#526D85] cursor-not-allowed'
+        }`}
+      >
+        <Check size={16} strokeWidth={2.5} />
+      </button>
+      <button
+        type="button"
+        onClick={close}
+        title="Cancel"
+        className="p-1.5 rounded-md text-neutral-500 hover:text-neutral-700 dark:text-[#95ACC0] dark:hover:text-[#E8EEF3] hover:bg-neutral-200/50 dark:hover:bg-neutral-700/50 transition-colors"
+      >
+        <X size={16} strokeWidth={2} />
+      </button>
+    </form>
+  );
+};
+
 export const NotesList: React.FC<NotesListProps> = ({
   width,
   onCheckUpdates,
@@ -59,6 +138,7 @@ export const NotesList: React.FC<NotesListProps> = ({
     viewMode,
     currentFolder,
     createNote,
+    createFolder,
     folders,
     selectedFolderId,
     setSelectedFolderId,
@@ -91,6 +171,14 @@ export const NotesList: React.FC<NotesListProps> = ({
   const hasSelectedNormalNote = selectedNotesList.some((n: Note) => noteKind(n) !== 'checklist');
   const areAllSelectedChecklists = hasSelectedChecklist && !hasSelectedNormalNote;
   const areAllSelectedNotes = hasSelectedNormalNote && !hasSelectedChecklist;
+
+  const handleCreateFolderAndMove = (name: string) => {
+    const folderId = createFolder(name, { select: false });
+    if (!folderId) return;
+    moveSelectedNotesToFolder(folderId);
+    setShowMovePicker(false);
+  };
+
   // Group unpinned notes by date buckets: Today, Yesterday, Previous 7 Days, Older
   const dateBuckets: DateBucket[] = ['Today', 'Yesterday', 'Previous 7 Days', 'Older'];
   const notesByBucket = dateBuckets
@@ -563,6 +651,8 @@ export const NotesList: React.FC<NotesListProps> = ({
             {/* Folder choices */}
             <div className="p-3 space-y-3 overflow-y-auto">
               <div className="bg-[#FAF6EF] dark:bg-[#1C2733] rounded-xl overflow-hidden shadow-xs divide-y divide-[#DFD3C0]/50 dark:divide-[#223344]">
+                <NewFolderRow onCreate={handleCreateFolderAndMove} />
+
                 {/* Notes (Default section): Only visible when moving normal notes */}
                 {!hasSelectedChecklist && (
                   <button

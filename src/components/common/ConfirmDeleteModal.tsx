@@ -1,5 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Trash2 } from 'lucide-react';
+import { closeOnBack } from '../../utils/backButton';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface ConfirmDeleteModalProps {
@@ -23,21 +24,30 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
   message,
   confirmLabel,
 }) => {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => (isOpen ? closeOnBack(() => onCloseRef.current()) : undefined), [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
 
+    // Capture phase: the dialog owns these keys, so app-wide shortcuts (Escape closes the note) don't run too
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'Enter') {
-        e.preventDefault();
-        onConfirm();
+      if (e.key !== 'Escape' && e.key !== 'Enter') return;
+      // Enter on a focused button presses that button, which may be Cancel
+      if (e.key === 'Enter' && cardRef.current?.contains(document.activeElement)) {
+        e.stopImmediatePropagation();
+        return;
       }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') onClose();
+      else onConfirm();
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [isOpen, onClose, onConfirm]);
 
   if (!isOpen) return null;
@@ -65,7 +75,7 @@ export const ConfirmDeleteModal: React.FC<ConfirmDeleteModalProps> = ({
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Dialog Card */}
-      <div className="relative w-full max-w-sm bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-[#DFD3C0] dark:border-[#263747] p-5 space-y-4 animate-in zoom-in-95 duration-150 z-10 text-[#1C2B36] dark:text-[#E8EEF3]">
+      <div ref={cardRef} className="relative w-full max-w-sm bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-[#DFD3C0] dark:border-[#263747] p-5 space-y-4 animate-in zoom-in-95 duration-150 z-10 text-[#1C2B36] dark:text-[#E8EEF3]">
         <div className="flex items-start space-x-3.5">
           <div className="w-10 h-10 rounded-full bg-red-500/10 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
             <Trash2 size={20} strokeWidth={2.2} />

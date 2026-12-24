@@ -11,6 +11,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
+import { getHistoryShortcut } from '../../utils/historyShortcut';
 import { InNoteStroke, InNotePoint } from './InNoteCanvas';
 
 interface ImageMarkupModalProps {
@@ -240,6 +241,22 @@ export const ImageMarkupModal: React.FC<ImageMarkupModalProps> = ({
       setStrokes(history[nextStep]);
     }
   };
+
+  // Capture phase, so the note editor behind the modal doesn't undo/redo its text as well
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const action = getHistoryShortcut(e);
+      if (!action) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (isDrawingRef.current) return;
+      if (action === 'redo') handleRedo();
+      else handleUndo();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isOpen, history, historyStep]);
 
   const handleClear = () => {
     if (strokes.length === 0) return;
