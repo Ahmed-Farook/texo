@@ -12,6 +12,7 @@ import {
   Underline as UnderlineIcon,
   Strikethrough,
   Highlighter as TextHighlightIcon,
+  Link as LinkIcon,
   CheckSquare,
   List,
   ListOrdered,
@@ -64,6 +65,7 @@ export type DrawingTool = DrawingToolType;
 interface EditorToolbarProps {
   editor: Editor | null;
   isVisible: boolean;
+  onEditLink: () => void;
   // Samsung Notes Seamless In-Note Drawing State
   isPenMode: boolean;
   onTogglePenMode: (penMode: boolean) => void;
@@ -91,6 +93,7 @@ interface EditorToolbarProps {
 export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   editor,
   isVisible,
+  onEditLink,
   isPenMode,
   onTogglePenMode,
   activeDrawingTool,
@@ -791,6 +794,15 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             className={getBtnClass(editor.isActive('highlight'))}
           >
             <TextHighlightIcon size={15} />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onEditLink}
+            title={editor.isActive('link') ? 'Edit Link' : 'Add Link'}
+            className={getBtnClass(editor.isActive('link'))}
+          >
+            <LinkIcon size={15} />
           </button>
 
           <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-0.5 shrink-0" />

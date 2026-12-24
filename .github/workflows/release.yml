@@ -5,8 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Read-only unless a job says otherwise: these jobs run code from hundreds of npm packages
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   # Nothing is released unless every test passes
@@ -18,6 +19,8 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -42,15 +45,30 @@ jobs:
           path: test-results
           if-no-files-found: ignore
 
-      # The website is built by Vercel, which waits for this (see scripts/wait-for-tests.mjs)
+  # The website is built by Vercel, which waits for this (see scripts/wait-for-tests.mjs).
+  # A job of its own, because it may write to the repository and the tests may not.
+  report-tests:
+    name: Tell the website the result
+    needs: test
+    if: always() && (needs.test.result == 'success' || needs.test.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
       - name: Tell the website the result
-        if: success() || failure()
-        run: git push --force origin "HEAD:refs/tested/${{ job.status == 'success' && 'passed' || 'failed' }}"
+        run: git push --force origin "HEAD:refs/tested/${{ needs.test.result == 'success' && 'passed' || 'failed' }}"
 
   create-release:
     name: Ensure GitHub Release
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.meta.outputs.version }}
       tag: ${{ steps.meta.outputs.tag }}
@@ -96,10 +114,14 @@ jobs:
     name: Build Android APK
     needs: create-release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -167,6 +189,8 @@ jobs:
           gh release upload "$TAG" texo-${{ steps.meta.outputs.version }}.apk --clobber
 
       - name: Update releases/texo.apk in repo
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p releases
           cp texo-${{ steps.meta.outputs.version }}.apk releases/texo.apk
@@ -174,16 +198,20 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add releases/texo.apk
           git commit -m "chore: update releases/texo.apk to v${{ steps.meta.outputs.version }} [skip ci]" || echo "No changes to commit"
-          git push origin main || echo "Push skipped or already up to date"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main || echo "Push skipped or already up to date"
 
   build-mac:
     name: Build macOS DMG
     needs: create-release
     runs-on: macos-15
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -245,10 +273,14 @@ jobs:
     name: Build Windows Setup EXE
     needs: create-release
     runs-on: windows-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

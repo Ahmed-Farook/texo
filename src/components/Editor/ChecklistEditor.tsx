@@ -6,7 +6,8 @@ import { useNotes } from '../../store/NotesContext';
 import { hasRichNoteContent } from '../../utils/storage';
 import { parseChecklist, serializeChecklist } from '../../utils/checklistHtml';
 import { findMatches } from '../../utils/textSearch';
-import { Check, ChevronDown, X } from 'lucide-react';
+import { findWebAddresses, linkName, openLink } from '../../utils/links';
+import { Check, ChevronDown, ExternalLink, X } from 'lucide-react';
 
 interface ChecklistItem {
   id: string;
@@ -100,6 +101,25 @@ const AutoResizeTextarea = React.forwardRef<
   );
 });
 AutoResizeTextarea.displayName = 'AutoResizeTextarea';
+
+/** Opens the web addresses in a task: a text field can't hold links itself. */
+const TaskLinks: React.FC<{ text: string }> = ({ text }) => (
+  <>
+    {[...new Set(findWebAddresses(text).map((found) => found.url))].slice(0, 3).map((url) => (
+      <button
+        key={url}
+        type="button"
+        data-pdf-skip
+        onClick={() => openLink(url)}
+        className="p-1 text-[#1F5F99] dark:text-[#8FC1EC] rounded flex-shrink-0 cursor-pointer touch-manipulation"
+        aria-label={`Open ${linkName(url)}`}
+        title={url}
+      >
+        <ExternalLink size={16} />
+      </button>
+    ))}
+  </>
+);
 
 interface ChecklistEditorProps {
   note: Note;
@@ -506,6 +526,8 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
               className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] sm:text-base text-[#213A50] dark:text-[#E8EEF3] leading-relaxed"
             />
 
+            <TaskLinks text={task.text} />
+
             {/* Delete button (visible on mobile touch, hover on desktop) */}
             {!isReadOnly && (
               <button
@@ -575,6 +597,8 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
                   <span className="flex-1 min-w-0 break-words text-[15px] sm:text-base line-through text-[#8a9ba8] dark:text-[#627788] select-text cursor-default leading-relaxed">
                     <HighlightedText text={task.text} {...highlightFor(task.id)} />
                   </span>
+
+                  <TaskLinks text={task.text} />
 
                   {/* Delete completed task button (visible on mobile touch, hover on desktop) */}
                   {!isReadOnly && (

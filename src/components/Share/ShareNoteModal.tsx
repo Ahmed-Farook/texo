@@ -5,9 +5,10 @@ import { triggerHaptic } from '../../utils/haptics';
 import { Note } from '../../types/note';
 import { useAuth } from '../../store/AuthContext';
 import {
-  createSupabaseShareLink,
+  createShareLink,
   findNoteShare,
   NoteShare,
+  ShareError,
   stopSharingNote,
   updateNoteShare,
 } from '../../utils/shareUtils';
@@ -78,9 +79,13 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
     triggerHaptic();
     setBusy('creating');
     setMessage(null);
-    const created = await createSupabaseShareLink(note, userId);
-    setShare(created);
-    setBusy(null);
+    try {
+      setShare(await createShareLink(note, userId));
+    } catch (err) {
+      setMessage({ text: err instanceof ShareError ? err.message : "Couldn't create a link. Try again.", isError: true });
+    } finally {
+      setBusy(null);
+    }
   };
 
   const handleUpdate = async () => {
@@ -92,8 +97,8 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
       await updateNoteShare(share.slug, note);
       setShare({ ...share, isOutdated: false });
       setMessage({ text: 'The link now shows your latest version.', isError: false });
-    } catch (_) {
-      setMessage({ text: "Couldn't update the link. Try again.", isError: true });
+    } catch (err) {
+      setMessage({ text: err instanceof ShareError ? err.message : "Couldn't update the link. Try again.", isError: true });
     } finally {
       setBusy(null);
     }
@@ -174,7 +179,7 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
             <p className="text-xs text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
               {userId
                 ? 'Create a link to let other people read this note. You can stop sharing at any time.'
-                : "Create a link to let other people read this note. You can only stop sharing links you make while signed in."}
+                : 'Create a link to let other people read this note. Sign in first if you want a short link you can stop sharing later.'}
             </p>
             <button type="button" disabled={busy !== null} onClick={handleCreate} className={primaryClass}>
               {busy === 'creating' ? <Loader2 size={14} className="animate-spin" /> : <Link2 size={14} />}
@@ -232,8 +237,8 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
               </button>
             ) : (
               <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
-                {share.slug
-                  ? "You're not signed in, so this link can't be stopped later."
+                {!userId
+                  ? "You're not signed in, so this link holds the note itself and can't be stopped later."
                   : "The cloud couldn't be reached, so this link holds the note itself and can't be stopped later."}
               </p>
             )}

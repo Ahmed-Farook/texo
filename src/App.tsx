@@ -2,6 +2,7 @@ import React from 'react';
 import { AuthProvider } from './store/AuthContext';
 import { NotesProvider } from './store/NotesContext';
 import { Layout } from './components/Layout';
+import { AppLock } from './components/AppLock';
 import { AuthModal } from './components/Auth/AuthModal';
 import { deleteEverything } from './utils/noteStore';
 import { GuestNotesModal } from './components/Auth/GuestNotesModal';
@@ -78,9 +79,11 @@ function App() {
     <ErrorBoundary>
       <AuthProvider>
         <NotesProvider>
-          <Layout />
-          <AuthModal />
-          <GuestNotesModal />
+          <AppLock>
+            <Layout />
+            <AuthModal />
+            <GuestNotesModal />
+          </AppLock>
         </NotesProvider>
       </AuthProvider>
     </ErrorBoundary>

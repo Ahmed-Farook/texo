@@ -1,6 +1,6 @@
 {
   "name": "texo",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "texō cross-platform note taking application",
   "author": "Ahmed Farook",
   "license": "MIT",
@@ -59,6 +59,10 @@
         {
           "from": "mac-widget/out/texo-widget-reload",
           "to": "MacOS/texo-widget-reload"
+        },
+        {
+          "from": "mac-widget/out/texo-owner-check",
+          "to": "Helpers/texo-owner-check"
         }
       ],
       "signIgnore": [
@@ -92,6 +96,7 @@
     "@tiptap/extension-code-block-lowlight": "^2.27.3",
     "@tiptap/extension-highlight": "^2.11.5",
     "@tiptap/extension-image": "^2.27.3",
+    "@tiptap/extension-link": "^2.27.3",
     "@tiptap/extension-placeholder": "^2.11.5",
     "@tiptap/extension-table": "^2.27.3",
     "@tiptap/extension-table-cell": "^2.27.3",

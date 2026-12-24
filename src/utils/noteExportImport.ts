@@ -6,7 +6,15 @@ import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Note } from '../types/note';
+import { askSaveOrShare } from '../components/common/SaveOrShareSheet';
 import { formatEditorDate } from './dateUtils';
+import { isSafeLink, toLink } from './links';
+
+/** Whether a link's text already shows where it goes. */
+const isAddressText = (text: string, href: string) => {
+  const shown = toLink(text);
+  return shown !== null && new URL(shown).href === new URL(href).href;
+};
 
 /**
  * Escapes HTML special characters safely.
@@ -24,7 +32,23 @@ function escapeHtml(str: string): string {
  * Applies inline markdown formatting safely after escaping HTML.
  */
 function formatInlineMarkdown(rawLine: string): string {
-  return escapeHtml(rawLine)
+  // Links are set aside first, so the marks in an address (like __ or *) aren't read as formatting
+  const links: string[] = [];
+  const line = rawLine
+    .replace(/\u0001/g, '')
+    .replace(/(^|[^!\\])\[([^\[\]]+)\]\(\s*<?((?:[^\s()<>]|\([^\s()]*\))+)>?(?:\s+["'][^"']*["'])?\s*\)/g, (all, before, text, address) => {
+      const url = toLink(address);
+      if (!url) return all;
+      links.push(url);
+      return `${before}\u0001${links.length - 1}\u0001${text}\u0001/\u0001`;
+    });
+  return formatMarks(line)
+    .replace(/\u0001(\d+)\u0001/g, (_, i) => `<a href="${escapeHtml(links[Number(i)])}">`)
+    .replace(/\u0001\/\u0001/g, '</a>');
+}
+
+function formatMarks(line: string): string {
+  return escapeHtml(line)
     .replace(/`([^`]+?)`/g, '<code>$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/__(.+?)__/g, '<strong>$1</strong>')
@@ -270,6 +294,11 @@ export function htmlToPlainText(html: string): string {
       return `\`\`\`\n${inner.replace(/\n+$/, '')}\n\`\`\`\n\n`;
     }
 
+    if (tag === 'a') {
+      const href = el.getAttribute('href');
+      return isSafeLink(href) && !isAddressText(inner, href) ? `${inner} (${href})` : inner;
+    }
+
     if (
       tag === 'h1' ||
       tag === 'h2' ||
@@ -341,6 +370,11 @@ export function htmlToMarkdown(html: string): string {
         return `~~${inner}~~`;
       case 'mark':
         return `==${inner}==`;
+      case 'a': {
+        const href = el.getAttribute('href');
+        if (!isSafeLink(href) || !inner.trim() || isAddressText(inner, href)) return inner;
+        return `[${inner.replace(/[\[\]]/g, '\\$&')}](${/[()\s]/.test(href) ? `<${href.replace(/\s/g, '%20')}>` : href})`;
+      }
       case 'code':
         if (el.parentElement?.tagName.toLowerCase() === 'pre') return inner;
         return `\`${inner}\``;
@@ -473,6 +507,8 @@ const blobToBase64 = (blob: Blob) =>
  *
  * False if the user closed the share sheet. Throws if the file couldn't be made.
  */
+type FileSaver = { save(file: { name: string; mimeType: string }): Promise<{ saved: boolean }> };
+
 export async function saveOrShareBlob(blob: Blob, filename: string): Promise<boolean> {
   // 1. Capacitor Native App on Android or iOS
   if (Capacitor.isNativePlatform()) {
@@ -483,6 +519,15 @@ export async function saveOrShareBlob(blob: Blob, filename: string): Promise<boo
       const data = await blobToBase64(blob.slice(start, start + PART));
       if (start === 0) await Filesystem.writeFile({ ...file, data });
       else await Filesystem.appendFile({ ...file, data });
+    }
+    const saver: FileSaver | undefined = (window as any).Capacitor?.Plugins?.FileSaver;
+    if (saver) {
+      const choice = await askSaveOrShare(filename);
+      if (choice === 'save') return (await saver.save({ name: filename, mimeType: blob.type.split(';')[0] || 'application/octet-stream' })).saved;
+      if (!choice) {
+        await Filesystem.deleteFile(file).catch(() => {}); // It holds the notes unencrypted
+        return false;
+      }
     }
     const { uri } = await Filesystem.getUri(file);
     try {
@@ -622,8 +667,9 @@ export async function parseImportedFiles(
     } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
       const doc = new DOMParser().parseFromString(rawText, 'text/html');
       const bodyHtml = doc.body?.innerHTML || `<p>${escapeHtml(rawText)}</p>`;
-      const plain = (doc.body?.textContent || '').trim();
-      const firstLine = plain.split('\n').map((s) => s.trim()).filter(Boolean)[0];
+      const lines = htmlToPlainText(bodyHtml).split('\n').map((s) => s.trim()).filter(Boolean);
+      const firstLine = lines[0];
+      const plain = (lines.length > 1 ? lines.slice(1) : lines).join(' ');
       results.push({
         title: (doc.title || firstLine || baseName || 'Imported Note').substring(0, 80),
         content: bodyHtml,

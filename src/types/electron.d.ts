@@ -1,4 +1,8 @@
 export interface ElectronAPI {
+  /** Fetches a picture from a website, as base64. Null if that isn't possible. */
+  loadPicture?: (url: string) => Promise<{ type: string; data: string } | null>;
+  /** Mac: Touch ID or the Mac's password */
+  appLock?: { isAvailable: () => Promise<boolean>; confirm: (reason: string) => Promise<boolean> };
   platform: string;
   isMac: boolean;
   /** Mac widget bridge; its methods match the Android NotesWidget plugin (see electron/widget.cjs) */

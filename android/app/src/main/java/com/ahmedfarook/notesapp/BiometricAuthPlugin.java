@@ -47,6 +47,9 @@ public class BiometricAuthPlugin extends Plugin {
     private static final int ALLOWED =
             BiometricManager.Authenticators.BIOMETRIC_STRONG | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
     private static final int VALID_SECONDS = 15;
+    /** For the app lock. Nothing is decrypted with it, so face unlock counts too, and it works on every Android version. */
+    private static final int OWNER =
+            BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL;
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences("texo_note_keys", Context.MODE_PRIVATE);
@@ -156,6 +159,57 @@ public class BiometricAuthPlugin extends Plugin {
                 call.resolve();
             }
         });
+    }
+
+    /** Whether the phone has a screen lock or fingerprint to ask for. */
+    @PluginMethod
+    public void canConfirmOwner(PluginCall call) {
+        boolean can = BiometricManager.from(getContext()).canAuthenticate(OWNER) == BiometricManager.BIOMETRIC_SUCCESS;
+        call.resolve(new JSObject().put("value", can));
+    }
+
+    /** Asks for the fingerprint, face or screen lock. Resolves with whether it was the owner. */
+    @PluginMethod
+    public void confirmOwner(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                // While the app is in the background, Android ignores the request and never answers
+                if (((FragmentActivity) getActivity()).getSupportFragmentManager().isStateSaved()) {
+                    call.resolve(new JSObject().put("value", false));
+                    return;
+                }
+                BiometricPrompt.PromptInfo info = new BiometricPrompt.PromptInfo.Builder()
+                        .setTitle(call.getString("reason", "Open tex\u014d"))
+                        .setAllowedAuthenticators(OWNER)
+                        .setConfirmationRequired(false)
+                        .build();
+                new BiometricPrompt((FragmentActivity) getActivity(), ContextCompat.getMainExecutor(getContext()),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationError(int code, @NonNull CharSequence message) {
+                                call.resolve(new JSObject().put("value", false));
+                            }
+
+                            @Override
+                            public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
+                                call.resolve(new JSObject().put("value", true));
+                            }
+                        }).authenticate(info);
+            } catch (Exception e) {
+                Log.w(TAG, "Prompt failed", e);
+                call.resolve(new JSObject().put("value", false));
+            }
+        });
+    }
+
+    /** With the app lock on, the list of recent apps doesn't show the open note (Android 13 and newer). */
+    @PluginMethod
+    public void setRecentsPreview(PluginCall call) {
+        boolean isShown = Boolean.TRUE.equals(call.getBoolean("shown", true));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getActivity().runOnUiThread(() -> getActivity().setRecentsScreenshotEnabled(isShown));
+        }
+        call.resolve();
     }
 
     private JSObject open(String id, String saved) {

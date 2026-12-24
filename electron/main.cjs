@@ -22,13 +22,14 @@ if (typeof electron === 'string') {
   return;
 }
 
-const { app, BrowserWindow, Menu, ipcMain, safeStorage, shell, systemPreferences } = electron;
+const { app, BrowserWindow, Menu, ipcMain, net, safeStorage, systemPreferences } = electron;
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
 const https = require('https');
-const { spawn, execSync } = require('child_process');
+const { execFile, execSync, spawn } = require('child_process');
 const { createNoteKeys } = require('./noteKeys.cjs');
+const { guardWindows, loadPicture } = require('./links.cjs');
 const { NOT_GENUINE, parseUpdateUrl, updateFileName, updateUrl, verifyUpdate } = require('./updateCheck.cjs');
 
 // Set application display name
@@ -84,11 +85,6 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
   });
 
   // The window may be hidden, so nobody would notice a crashed page (and a widget that stopped syncing)
@@ -529,6 +525,23 @@ ipcMain.handle('note-keys:save', (_event, id, key) => noteKeys.save(id, key));
 ipcMain.handle('note-keys:read', (_event, id, reason) => noteKeys.read(id, reason));
 ipcMain.handle('note-keys:remove', (_event, id) => noteKeys.remove(id));
 
+ipcMain.handle('picture:load', (_event, url) => loadPicture(net, url).catch(() => null));
+
+/** Asks for Touch ID or the Mac's password. Only a Swift helper can offer both. */
+const OWNER_CHECK = path.join(process.execPath, '..', '..', 'Helpers', 'texo-owner-check');
+const runOwnerCheck = (...args) =>
+  new Promise((resolve) => {
+    if (process.platform !== 'darwin' || !fs.existsSync(OWNER_CHECK)) return resolve(false);
+    execFile(OWNER_CHECK, args, { timeout: 5 * 60 * 1000 }, (err) => resolve(!err));
+  });
+let ownerCheck = null;
+ipcMain.handle('app-lock:available', () => runOwnerCheck('--available'));
+ipcMain.handle('app-lock:confirm', (_event, reason) => {
+  // One prompt at a time
+  ownerCheck ??= runOwnerCheck(String(reason || 'open your notes').slice(0, 100)).finally(() => (ownerCheck = null));
+  return ownerCheck;
+});
+
 // In-app seamless auto-updater for macOS and Windows
 ipcMain.handle('updater:install-update', async (_event, downloadUrl) => {
   if (!downloadUrl) throw new Error('No download URL provided');
@@ -681,6 +694,7 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.on('second-instance', showMainWindow);
 
+  guardWindows();
   app.whenReady().then(() => {
     // Opened at login or by a click on the widget's + : work in the background, without the main window
     startHidden = Boolean(widget) && (app.getLoginItemSettings().wasOpenedAtLogin || pendingUrls.length > 0);

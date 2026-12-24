@@ -38,6 +38,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
           remove: (id) => ipcRenderer.invoke('note-keys:remove', id),
         }
       : undefined,
+  loadPicture: (url) => ipcRenderer.invoke('picture:load', url),
+  appLock:
+    process.platform === 'darwin'
+      ? {
+          isAvailable: () => ipcRenderer.invoke('app-lock:available'),
+          confirm: (reason) => ipcRenderer.invoke('app-lock:confirm', reason),
+        }
+      : undefined,
   onUpdateProgress: (callback) => {
     const listener = (_event, percent) => callback(percent);
     ipcRenderer.on('updater:progress', listener);

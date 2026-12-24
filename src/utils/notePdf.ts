@@ -8,7 +8,6 @@ import Underline from '@tiptap/extension-underline';
 import Highlight from '@tiptap/extension-highlight';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import Image from '@tiptap/extension-image';
 import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
@@ -17,6 +16,8 @@ import { getFontEmbedCSS, toCanvas } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import { MathBlock } from '../extensions/MathExtension';
 import { CustomCodeBlock } from '../extensions/CodeBlockExtension';
+import { NoteImage } from '../extensions/ImageExtension';
+import { NoteLink } from '../extensions/LinkExtension';
 import type { Note } from '../types/note';
 import type { InNoteStroke } from '../components/Drawing/InNoteCanvas';
 
@@ -140,6 +141,11 @@ function within<T>(promise: Promise<T>, message: string, ms = 15000): Promise<T>
 }
 
 async function prepareImages(root: HTMLElement) {
+  // A picture on another website isn't part of the note: the box that names the site stays in its place
+  root.querySelectorAll<HTMLImageElement>('img').forEach(img => {
+    if (/^(https?:)?\/\//i.test(img.getAttribute('src') || '')) img.remove();
+  });
+  root.querySelectorAll('.remote-picture span').forEach(el => el.remove());
   await Promise.all(Array.from(root.querySelectorAll('img')).map(async img => {
     // Embed resources up front: do not silently download a PDF with missing images.
     const src = img.currentSrc || img.src;
@@ -187,6 +193,7 @@ function removeEditorDecorations(root: HTMLElement) {
   });
   // A formula node view has a hover badge which is UI, not part of the note.
   root.querySelectorAll('.katex-math-block > span').forEach(el => el.remove());
+  root.querySelectorAll('[data-pdf-skip]').forEach(el => el.remove());
   // Same for a code block's Copy button and the arrow of its language menu. The language itself stays.
   root.querySelectorAll('.code-block-wrapper button, .code-block-wrapper svg').forEach(el => el.remove());
 }
@@ -248,7 +255,7 @@ export async function prepareNoteForPdf(note: Note, options: PdfExportOptions = 
           TaskItem.configure({ nested: true }),
           Table.configure({ resizable: true, HTMLAttributes: { class: 'tiptap-table' } }),
           TableRow, TableCell, TableHeader, MathBlock,
-          Image.configure({ allowBase64: true, HTMLAttributes: { class: 'note-drawing-image' } }),
+          NoteImage, NoteLink,
         ],
         content: note.content || '<p></p>',
       });

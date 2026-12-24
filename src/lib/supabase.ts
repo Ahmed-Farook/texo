@@ -29,12 +29,18 @@ function takePasswordResetLink(): PasswordResetLink | 'expired' | null {
 
 export const passwordResetLink = takePasswordResetLink();
 
+// Any other login in the address is dropped, never used: a link someone sends must not be able to
+// switch this browser to their account
+if (typeof window !== 'undefined' && /[#&](access_token|refresh_token)=/.test(window.location.hash)) {
+  window.history.replaceState({}, '', window.location.pathname + window.location.search);
+}
+
 export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { fetch: createAuthFetch(SUPABASE_URL, SUPABASE_ANON_KEY) },
   auth: {
     persistSession: true,
     autoRefreshToken: true,
-    detectSessionInUrl: true,
+    detectSessionInUrl: false,
     // Override browser LockManager (navigator.locks) to eliminate the 30-40s deadlock on launch
     lock: async (_name, _acquireTimeout, fn) => {
       return await fn();

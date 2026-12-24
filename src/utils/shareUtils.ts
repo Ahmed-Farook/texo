@@ -53,7 +53,7 @@ const sharedCopyOf = (note: ShareableNote) => ({
 
 export interface NoteShare {
   url: string;
-  /** Empty when the link holds the note itself, because the cloud couldn't be reached */
+  /** Empty when the link holds the note itself */
   slug: string;
   /** Only links made while signed in can be stopped */
   canStop: boolean;
@@ -61,22 +61,46 @@ export interface NoteShare {
   isOutdated: boolean;
 }
 
+// Longer links get cut off by chat apps and browsers
+const MAX_LINK_LENGTH = 30_000;
+
+/** Its message is shown to the reader. */
+export class ShareError extends Error {}
+
+function limitError(err: unknown): ShareError | null {
+  const hint = (err as { hint?: string } | null)?.hint;
+  if (hint === 'share_too_big') return new ShareError('This note is too big to share. Remove some pictures and try again.');
+  if (hint === 'share_limit') {
+    return new ShareError('Your shared notes take up too much space. Stop sharing some in Settings, then try again.');
+  }
+  return null;
+}
+
 /**
  * Creates a short link like `https://texo-notes.vercel.app/s/<code>`. Only someone with it can open the note.
- * Falls back to a link that holds the note itself if the cloud can't be reached.
+ * Without an account, or if the cloud can't be reached, the link holds the note itself.
  */
-export async function createSupabaseShareLink(note: ShareableNote, userId: string | null): Promise<NoteShare> {
+export async function createShareLink(note: ShareableNote, userId: string | null): Promise<NoteShare> {
+  if (!userId) return createSelfContainedLink(note, 'This note is too long to share without an account. Sign in, then create the link.');
   try {
     const slug = generateShareSlug() + (await noteCode(note.id));
     const { error } = await supabase
       .from('shared_notes')
       .insert([{ slug, ...sharedCopyOf(note), user_id: userId }]);
     if (error) throw error;
-    return { url: `${siteBase()}/s/${slug}`, slug, canStop: Boolean(userId), isOutdated: false };
+    return { url: `${siteBase()}/s/${slug}`, slug, canStop: true, isOutdated: false };
   } catch (err) {
+    const limit = limitError(err);
+    if (limit) throw limit;
     console.warn('Could not create a short share link:', err);
-    return { url: buildShareUrl(note), slug: '', canStop: false, isOutdated: false };
+    return createSelfContainedLink(note, "Couldn't reach the cloud to create a link. Check your connection and try again.");
   }
+}
+
+function createSelfContainedLink(note: ShareableNote, tooLong: string): NoteShare {
+  const url = buildShareUrl(note);
+  if (url.length > MAX_LINK_LENGTH) throw new ShareError(tooLong);
+  return { url, slug: '', canStop: false, isOutdated: false };
 }
 
 /** The link this note is already shared with, if any. Throws if the cloud can't be reached. */
@@ -107,7 +131,7 @@ export async function updateNoteShare(slug: string, note: ShareableNote): Promis
     .update(sharedCopyOf(note))
     .eq('slug', slug)
     .select('slug');
-  if (error) throw error;
+  if (error) throw limitError(error) ?? error;
   if (!data?.length) throw new Error('This link is no longer shared');
 }
 

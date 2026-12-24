@@ -9,7 +9,6 @@ import TaskItem from '@tiptap/extension-task-item';
 import Underline from '@tiptap/extension-underline';
 import Highlight from '@tiptap/extension-highlight';
 import Placeholder from '@tiptap/extension-placeholder';
-import Image from '@tiptap/extension-image';
 import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
@@ -19,6 +18,7 @@ import { RotateCcw, Trash2, Search, ChevronUp, ChevronDown, X, Plus, Edit3, Lock
 import { useNotes } from '../../store/NotesContext';
 import { formatEditorDate } from '../../utils/dateUtils';
 import { triggerHaptic } from '../../utils/haptics';
+import { isTouchDevice } from '../../utils/device';
 import { Capacitor } from '@capacitor/core';
 import { Keyboard } from '@capacitor/keyboard';
 import { EditorToolbar } from './EditorToolbar';
@@ -26,6 +26,10 @@ import { InNoteCanvas, DrawingToolType } from '../Drawing/InNoteCanvas';
 import { ImageMarkupModal } from '../Drawing/ImageMarkupModal';
 import { MathBlock, isLatexFormula } from '../../extensions/MathExtension';
 import { CustomCodeBlock } from '../../extensions/CodeBlockExtension';
+import { NoteLink } from '../../extensions/LinkExtension';
+import { NoteImage } from '../../extensions/ImageExtension';
+import { isSafeLink, openLink } from '../../utils/links';
+import { LinkMenu, LinkModal, OpenedLink } from './LinkTools';
 import { DeviceUnlock, getDeviceUnlock } from '../../utils/noteKeys';
 import { compressImageFile } from '../../utils/imageCompressor';
 import { ChecklistEditor } from './ChecklistEditor';
@@ -35,26 +39,6 @@ import { findMatches } from '../../utils/textSearch';
 import type { Note } from '../../types/note';
 
 const activeNoteModuleRef = { current: null as Note | null };
-
-/**
- * CustomImage: Preserves drawing strokes JSON in data-strokes attribute for re-editing
- */
-const CustomImage = Image.extend({
-  name: 'image',
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      'data-strokes': {
-        default: null,
-        parseHTML: (element) => element.getAttribute('data-strokes'),
-        renderHTML: (attributes) => {
-          if (!attributes['data-strokes']) return {};
-          return { 'data-strokes': attributes['data-strokes'] };
-        },
-      },
-    };
-  },
-});
 
 /**
  * CustomTaskItem: Toggles checkbox without opening virtual keyboard or stealing cursor focus
@@ -1039,6 +1023,10 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   activeNoteRef.current = activeNote;
   activeNoteModuleRef.current = activeNote;
 
+  const [openedLink, setOpenedLink] = useState<OpenedLink | null>(null);
+  const [linkToEdit, setLinkToEdit] = useState<{ from: number; to: number; href: string; text: string } | null>(null);
+  const editLinkRef = useRef<() => void>(() => {});
+
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -1075,13 +1063,8 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
         emptyNodeClass: 'is-empty-node',
         emptyEditorClass: 'is-editor-empty',
       }),
-      CustomImage.configure({
-        inline: false,
-        allowBase64: true,
-        HTMLAttributes: {
-          class: 'note-drawing-image',
-        },
-      }),
+      NoteImage,
+      NoteLink.configure({ onEdit: () => editLinkRef.current() }),
       SearchHighlightExtension,
     ],
     content: activeNote ? activeNote.content : '',
@@ -1208,6 +1191,36 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
       });
     },
   });
+
+  // Add a link to the selected text, or change the one at the cursor
+  editLinkRef.current = () => {
+    if (!editor?.isEditable || isChecklistFile) return;
+    triggerHaptic();
+    setOpenedLink(null);
+    if (editor.isActive('link')) editor.commands.extendMarkRange('link');
+    const { from, to, $from, $to } = editor.state.selection;
+    // A link can't run across lines
+    const end = $from.sameParent($to) ? to : from;
+    setLinkToEdit({ from, to: end, href: editor.getAttributes('link').href || '', text: editor.state.doc.textBetween(from, end) });
+  };
+  useEffect(() => {
+    setOpenedLink(null);
+    setLinkToEdit(null);
+  }, [activeNote?.id]);
+
+  // Links: one tap shows where it goes first, while the note can be edited. Otherwise it opens.
+  const handleLinkClick = (e: React.MouseEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('.note-link');
+    if (!el || isPenMode) return;
+    e.preventDefault();
+    if (window.getSelection()?.toString()) return;
+    e.stopPropagation();
+    const href = el.dataset.url || el.getAttribute('href');
+    if (!isSafeLink(href)) return;
+    if (!editor?.isEditable || e.metaKey || e.ctrlKey) return openLink(href);
+    const from = editor.view.posAtDOM(el, 0);
+    setOpenedLink({ href, rect: el.getClientRects()[0] || el.getBoundingClientRect(), pos: el.dataset.url ? null : from });
+  };
 
   // Register checklist toggle callback with parent
   useEffect(() => {
@@ -1508,6 +1521,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
       {/* Samsung Notes Toolbar (Hidden in Checklist-only mode) */}
       <EditorToolbar
         editor={editor}
+        onEditLink={() => editLinkRef.current()}
         isVisible={showToolbar && !isNoteLocked && !isSharedPreview && !isChecklistFile}
         isPenMode={isPenMode}
         onTogglePenMode={(mode) => {
@@ -1749,6 +1763,12 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
           className="flex-1 overflow-y-auto px-5 md:px-14 py-3 pb-24 md:pb-8 cursor-text select-text"
           onMouseDown={handleContainerMouseDown}
           onMouseMove={handleContainerMouseMove}
+          onClickCapture={handleLinkClick}
+          onMouseDownCapture={(e) => {
+            // Tapping a link doesn't bring up the keyboard
+            if (isTouchDevice() && !editor?.isFocused && (e.target as HTMLElement).closest('.note-link')) e.preventDefault();
+          }}
+          onScroll={() => openedLink && setOpenedLink(null)}
           onClick={(e) => {
             if (isSharedPreview) {
               triggerSaveRequiredNotice();
@@ -2108,6 +2128,42 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
             </button>
           </div>
         </div>
+      )}
+
+      {openedLink && editor && (
+        <LinkMenu
+          link={openedLink}
+          onClose={() => setOpenedLink(null)}
+          onEdit={() => {
+            editor.commands.setTextSelection(openedLink.pos! + 1);
+            editLinkRef.current();
+          }}
+          onRemove={() => {
+            editor.chain().setTextSelection(openedLink.pos! + 1).unsetLink().run();
+            setOpenedLink(null);
+          }}
+        />
+      )}
+      {linkToEdit && editor && (
+        <LinkModal
+          href={linkToEdit.href}
+          text={linkToEdit.text}
+          onClose={() => setLinkToEdit(null)}
+          onSave={(href, text) => {
+            const { from, to, text: before } = linkToEdit;
+            setLinkToEdit(null);
+            // The note may have changed on another device meanwhile
+            if (to > editor.state.doc.content.size || editor.state.doc.textBetween(from, to) !== before) return;
+            const chain = editor.chain().focus();
+            if (text === before) chain.setTextSelection({ from, to }).setLink({ href }).setTextSelection(to).run();
+            else {
+              const marks = editor.state.doc.resolve(from === to ? from : from + 1).marks().filter((m) => m.type.name !== 'link');
+              chain
+                .insertContentAt({ from, to }, { type: 'text', text, marks: [...marks.map((m) => m.toJSON()), { type: 'link', attrs: { href } }] })
+                .run();
+            }
+          }}
+        />
       )}
 
       {/* Interactive Image Markup Modal */}

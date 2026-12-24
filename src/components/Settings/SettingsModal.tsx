@@ -9,6 +9,7 @@ import {
   Download,
   Key,
   Loader2,
+  Lock,
   LogIn,
   Moon,
   RefreshCw,
@@ -26,6 +27,7 @@ import { MobilePageHeader } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
 import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
 import { hasWidgets } from '../../utils/widgetSync';
+import { canUseAppLock, isAppLockOn, setAppLock } from '../../utils/appLock';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
 
 interface SettingsModalProps {
@@ -43,6 +45,12 @@ interface SettingsModalProps {
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <h4 className="px-1 text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4]">{children}</h4>
+);
+
+const Switch: React.FC<{ isOn: boolean }> = ({ isOn }) => (
+  <span className={`w-11 h-6 shrink-0 rounded-full p-0.5 transition-colors ${isOn ? 'bg-[#4B80AD]' : 'bg-[#C9BEAA]'}`}>
+    <span className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${isOn ? 'translate-x-5' : ''}`} />
+  </span>
 );
 
 const cardClass =
@@ -75,6 +83,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportMsg, setExportMsg] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  // Only where the device can recognise its owner: phones with a screen lock, and Macs
+  const [appLock, setAppLockState] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    let isCurrent = true;
+    canUseAppLock().then((can) => isCurrent && setAppLockState(can ? isAppLockOn() : null));
+    return () => {
+      isCurrent = false;
+    };
+  }, [isOpen]);
 
   // Never leave a typed password or an open delete confirmation behind
   useEffect(() => {
@@ -207,17 +226,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <Moon size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
                 Dark mode
               </span>
-              <span
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-                  theme === 'dark' ? 'bg-[#4B80AD]' : 'bg-[#C9BEAA]'
-                }`}
-              >
-                <span
-                  className={`block w-5 h-5 rounded-full bg-white shadow-sm transition-transform ${
-                    theme === 'dark' ? 'translate-x-5' : ''
-                  }`}
-                />
+              <Switch isOn={theme === 'dark'} />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {appLock !== null && (
+        <section className="space-y-2">
+          <SectionTitle>Privacy</SectionTitle>
+          <div className={cardClass}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={appLock}
+              onClick={async () => {
+                triggerHaptic();
+                setAppLockState(await setAppLock(!appLock));
+              }}
+              className={row}
+            >
+              <span className="flex items-start gap-2.5 min-w-0">
+                <Lock size={15} className="mt-0.5 shrink-0 text-[#213A50] dark:text-[#7EAAD0]" />
+                <span className="min-w-0">
+                  App lock
+                  <span className="mt-0.5 block text-[13px] font-normal leading-snug text-[#4A5D6E] dark:text-[#A9BCCD]">
+                    {window.electronAPI
+                      ? "Asks for Touch ID or your Mac's password when you open texō, or come back after a minute. The widget still shows your checklists."
+                      : "Asks for your fingerprint, face or PIN when you open texō, or come back after a minute. The widget still shows your checklists."}
+                  </span>
+                </span>
               </span>
+              <Switch isOn={appLock} />
             </button>
           </div>
         </section>

@@ -152,14 +152,7 @@ $$;
 revoke all on function public.get_shared_note(text) from public;
 grant execute on function public.get_shared_note(text) to anon, authenticated;
 
--- 3. Sharing still works without an account, but not in someone else's name
-drop policy if exists "Anyone can create shared notes" on public.shared_notes;
-create policy "Anyone can create shared notes"
-  on public.shared_notes
-  for insert
-  with check (user_id is null or user_id = (select auth.uid()));
-
--- 4. People can remove what they shared
+-- 3. People can remove what they shared
 drop policy if exists "Users can delete their own shared notes" on public.shared_notes;
 create policy "Users can delete their own shared notes"
   on public.shared_notes
@@ -167,8 +160,63 @@ create policy "Users can delete their own shared notes"
   to authenticated
   using ((select auth.uid()) = user_id);
 
+-- 4. Only signed-in people can create a short link
+drop policy if exists "Anyone can create shared notes" on public.shared_notes;
+drop policy if exists "Users can create their own shared notes" on public.shared_notes;
+create policy "Users can create their own shared notes"
+  on public.shared_notes
+  for insert
+  to authenticated
+  with check (user_id = (select auth.uid()));
+
+-- 5. A link can be updated by its owner, but not handed to someone else
 drop policy if exists "Users can update their own shared notes" on public.shared_notes;
 create policy "Users can update their own shared notes"
   on public.shared_notes
   for update
-  using (auth.uid() = user_id);
+  to authenticated
+  using (user_id = (select auth.uid()))
+  with check (user_id = (select auth.uid()));
+
+-- 6. Size limits
+create or replace function public.limit_shared_notes()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  new_size bigint := octet_length(coalesce(new.title, '')) + octet_length(coalesce(new.content, ''))
+    + octet_length(coalesce(new.strokes, ''));
+  other_links bigint;
+  other_size bigint;
+begin
+  -- An account being deleted, or an admin's own change: nothing is added
+  if new.user_id is null then
+    return new;
+  end if;
+  if new_size > 5 * 1024 * 1024 or length(new.slug) > 64 then
+    raise exception 'This note is too big to share' using errcode = 'P0001', hint = 'share_too_big';
+  end if;
+  -- One at a time per account, so many requests at once can't slip past the limit
+  perform pg_advisory_xact_lock(hashtextextended('texo_share:' || new.user_id::text, 0));
+  select count(*), coalesce(sum(coalesce(pg_column_size(s.title), 0) + coalesce(pg_column_size(s.content), 0)
+    + coalesce(pg_column_size(s.strokes), 0)), 0)
+    into other_links, other_size
+    from public.shared_notes s
+    where s.user_id = new.user_id and s.slug <> new.slug;
+  if other_links >= 300 or other_size + new_size > 25 * 1024 * 1024 then
+    raise exception 'Too many shared notes' using errcode = 'P0001', hint = 'share_limit';
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.limit_shared_notes() from public;
+
+drop trigger if exists limit_shared_notes on public.shared_notes;
+create trigger limit_shared_notes
+  before insert or update on public.shared_notes
+  for each row execute function public.limit_shared_notes();
+
+create index if not exists shared_notes_user_id_idx on public.shared_notes (user_id);

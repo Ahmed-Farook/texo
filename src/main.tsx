@@ -4,8 +4,11 @@ import App from './App';
 import { ResetPasswordPage } from './components/Auth/ResetPasswordPage';
 import { passwordResetLink } from './lib/supabase';
 import { initNoteStore } from './utils/noteStore';
+import { startOfflineSupport } from './utils/offline';
 import 'katex/dist/katex.min.css';
 import './index.css';
+
+startOfflineSupport();
 
 // Notes load from the device's database before the first screen, so nothing shows empty for a moment
 initNoteStore()

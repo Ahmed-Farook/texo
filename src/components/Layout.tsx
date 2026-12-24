@@ -18,6 +18,7 @@ import { MobileNav, MobileTab, NewItemKind } from './Mobile/MobileNav';
 import { MobileFolders } from './Mobile/MobileFolders';
 import { Whiteboard } from './Whiteboard/Whiteboard';
 import { isWhiteboardNote } from '../utils/whiteboard';
+import { handleBack } from '../utils/backButton';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 
 // Matches Tailwind's md breakpoint, where the desktop layout starts
@@ -184,6 +185,8 @@ export const Layout: React.FC = () => {
 
     const setupListener = async () => {
       listenerHandle = await CapApp.addListener('backButton', () => {
+        if (handleBack()) return;
+
         // -2. Close the note menu if open
         if (isNoteMenuOpenRef.current) {
           setIsNoteMenuOpen(false);

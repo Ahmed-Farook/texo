@@ -448,6 +448,60 @@ ul[data-type="taskList"] li[data-checked="true"] > div {
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.08);
 }
 
+/* A picture on another website: never loaded by itself (see ImageExtension) */
+.tiptap img[src^="http"],
+.tiptap img[src^="//"] {
+  display: none;
+}
+
+.remote-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  max-width: 24rem;
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px dashed #B9AB93;
+  border-radius: 0.75rem;
+  background: rgba(239, 231, 216, 0.6);
+  color: #4A5D6E;
+  font-size: 0.875rem;
+  line-height: 1.35;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.remote-picture strong {
+  color: #213A50;
+}
+
+.dark .remote-picture {
+  border-color: #3B5062;
+  background: rgba(28, 39, 51, 0.7);
+  color: #A9BCCD;
+}
+
+.dark .remote-picture strong {
+  color: #E8EEF3;
+}
+
+/* Links, and web addresses written out in the text */
+.tiptap .note-link {
+  color: #1F5F99;
+  font-weight: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.dark .tiptap .note-link {
+  color: #8FC1EC;
+}
+
 /* TipTap Table Styling */
 .tiptap table {
   border-collapse: collapse;

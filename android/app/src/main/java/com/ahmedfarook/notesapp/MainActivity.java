@@ -20,6 +20,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(BiometricAuthPlugin.class);
+        registerPlugin(FileSaverPlugin.class);
         registerPlugin(NotesWidgetPlugin.class);
         super.onCreate(savedInstanceState);
         applySavedSystemBarTheme();
