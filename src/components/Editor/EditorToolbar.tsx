@@ -86,6 +86,7 @@ interface EditorToolbarProps {
   canDrawingRedo: boolean;
   onDrawingUndo: () => void;
   onDrawingRedo: () => void;
+  hasDrawings: boolean;
   onDrawingClear: () => void;
 }
 
@@ -112,6 +113,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   canDrawingRedo,
   onDrawingUndo,
   onDrawingRedo,
+  hasDrawings,
   onDrawingClear,
 }) => {
   const [showPenPopover, setShowPenPopover] = useState(false);
@@ -650,7 +652,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                     onDrawingClear();
                     setShowEraserPopover(false);
                   }}
-                  disabled={!canDrawingUndo}
+                  disabled={!hasDrawings}
                   className="w-full flex items-center justify-center space-x-1.5 py-1.5 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none font-medium transition-colors"
                 >
                   <Trash2 size={13} />
@@ -705,6 +707,25 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           >
             <Hand size={14} />
             <span className="hidden sm:inline">Stylus Only</span>
+          </button>
+
+          {/* Clear every drawing in the note */}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              triggerHaptic();
+              setShowPenPopover(false);
+              setShowEraserPopover(false);
+              onDrawingClear();
+            }}
+            disabled={!hasDrawings}
+            title="Clear All Drawings"
+            aria-label="Clear All Drawings"
+            className="flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-colors shrink-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none outline-none focus:outline-none"
+          >
+            <Trash2 size={14} />
+            <span className="hidden sm:inline">Clear All</span>
           </button>
         </>
       ) : (
