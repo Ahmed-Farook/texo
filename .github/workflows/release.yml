@@ -344,8 +344,9 @@ jobs:
   # No Mac machine was free: a separate workflow tries again once this run is over
   retry-mac:
     name: Queue Mac retry
-    needs: build-mac
-    if: ${{ always() && github.run_attempt == 1 && (needs.build-mac.result == 'cancelled' || needs.build-mac.result == 'failure') }}
+    needs: [create-release, build-mac]
+    # Not only 'cancelled' or 'failure': on v0.4.8 a job that never got a machine didn't match either
+    if: ${{ always() && github.run_attempt == 1 && needs.create-release.result == 'success' && needs.build-mac.result != 'success' }}
     runs-on: ubuntu-latest
     permissions:
       actions: write
