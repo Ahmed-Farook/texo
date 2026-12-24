@@ -9,17 +9,20 @@ const srv=http.createServer((q,r)=>{let p=path.join(root,decodeURIComponent(new 
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));
 const O='http://127.0.0.1:'+srv.address().port;
 // ---- stand-in cloud
-const users=new Map(), sessions=new Map(), db={notes:[],folders:[],shared_notes:[]}; const mails=[]; const flags={failDelete:false,failPut:false,newerPage:''};
+const users=new Map(), sessions=new Map(), db={notes:[],folders:[],shared_notes:[]}; const mails=[]; const flags={failDelete:false,failPut:false,newerPage:'',noteLimit:null};
 const b64=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
 const pub=u=>({id:u.id,aud:'authenticated',role:'authenticated',email:u.email,user_metadata:u.meta,app_metadata:{},created_at:new Date().toISOString()});
 const mk=u=>{const sid=crypto.randomUUID();const at=`${b64({alg:'HS256',typ:'JWT'})}.${b64({sub:u.id,sid,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})}.sig`;sessions.set(sid,u);return{access_token:at,refresh_token:sid,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:pub(u)}};
 const who=q=>{try{const p=JSON.parse(Buffer.from((q.headers().authorization||'').split('.')[1],'base64url'));return{u:sessions.get(p.sid),sid:p.sid}}catch{return{}}};
 const addUser=(email,pw)=>{const u={id:crypto.randomUUID(),email,pw,meta:{}};users.set(email,u);return u};
+/** What the cloud gets instead of the password (see src/utils/login.ts) */
+const loginCode=(pw,email)=>'Tx2-'+crypto.pbkdf2Sync(pw,'texo-login:'+email,600000,32,'sha256').toString('base64');
+const passwordsSeen=[];
 const cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'};
 async function cloud(route){const q=route.request(),url=new URL(q.url()),m=q.method();
  const out=(s,b)=>route.fulfill({status:s,headers:cors,contentType:'application/json',body:b===undefined?'':JSON.stringify(b)});
  if(m==='OPTIONS')return out(200,{});
- const p=url.pathname, body=q.postData()?JSON.parse(q.postData()):null;
+ const p=url.pathname, body=q.postData()?JSON.parse(q.postData()):null; if(body?.password)passwordsSeen.push(body.password);
  if(p==='/auth/v1/token'){ if(url.searchParams.get('grant_type')==='password'){const u=users.get(body.email);return u&&u.pw===body.password?out(200,mk(u)):out(400,{code:'invalid_credentials',error_code:'invalid_credentials',msg:'Invalid login credentials'})}
   const u=sessions.get(body.refresh_token);return u?out(200,mk(u)):out(400,{error_code:'refresh_token_not_found',msg:'Invalid Refresh Token'})}
  if(p==='/auth/v1/signup'){const u=addUser(body.email,body.password);Object.assign(u.meta,body.data||{});return out(200,mk(u))}
@@ -29,6 +32,7 @@ async function cloud(route){const q=route.request(),url=new URL(q.url()),m=q.met
   if(m==='PUT'){ if(flags.failPut)return route.abort(); if(body.password){ if(body.password===u.pw)return out(422,{error_code:'same_password',msg:'New password should be different from the old password.'});u.pw=body.password; for(const[k,v]of sessions)if(v===u&&k!==sid)sessions.delete(k)} Object.assign(u.meta,body.data||{})}
   return out(200,pub(u))}
  if(p==='/auth/v1/logout'){sessions.delete(sid);return out(204)}
+ if(p==='/rest/v1/rpc/delete_user'){for(const t in db)db[t]=db[t].filter(x=>x.user_id!==u?.id);users.delete(u?.email);return out(204)}
  if(p==='/rest/v1/rpc/server_time_ms')return out(200,Date.now());
  if(p==='/rest/v1/rpc/get_shared_note'){const r=db.shared_notes.find(x=>x.slug===body.p_slug);return out(200,r?[{title:r.title,content:r.content,strokes:r.strokes}]:[])}
  const t=p.match(/^\/rest\/v1\/(\w+)$/)?.[1];
@@ -36,7 +40,7 @@ async function cloud(route){const q=route.request(),url=new URL(q.url()),m=q.met
   const f=[...url.searchParams].filter(([k])=>!['select','order','limit','columns','on_conflict'].includes(k));
   const match=r=>r.user_id&&u&&r.user_id===u.id&&f.every(([k,v])=>{const i=v.indexOf('.'),op=v.slice(0,i),x=v.slice(i+1);return op==='eq'?String(r[k])===x:op==='gt'?Number(r[k])>Number(x):op==='like'?like(r[k],x):true});
   if(m==='GET'){let r=db[t].filter(match);if(url.searchParams.get('limit'))r=r.slice(0,+url.searchParams.get('limit'));return out(200,r)}
-  if(m==='POST'){for(const r of[].concat(body)){ if(t==='shared_notes'&&(!u||r.user_id!==u.id))return out(403,{message:'rls'}); if(t==='shared_notes'&&JSON.stringify(r).length>5*1024*1024)return out(400,{code:'P0001',message:'too big',hint:'share_too_big'}); if(t!=='shared_notes'&&!u)return out(401,{message:'jwt'}); const row={...r,...(t!=='shared_notes'&&{user_id:u.id}),server_updated_at:Date.now(),created_at:r.created_at??new Date().toISOString()};const i=t==='shared_notes'?-1:db[t].findIndex(x=>x.id===r.id);i<0?db[t].unshift(row):Object.assign(db[t][i],row)}return out(201)}
+  if(m==='POST'){if(t==='notes'&&flags.noteLimit)for(const r of[].concat(body)){flags.sent=(flags.sent||0)+1;if(r.content.length>flags.noteLimit.bytes)return out(400,{code:'P0001',message:'limit',hint:flags.noteLimit.hint})} for(const r of[].concat(body)){ if(t==='shared_notes'&&(!u||r.user_id!==u.id))return out(403,{message:'rls'}); if(t==='shared_notes'&&JSON.stringify(r).length>5*1024*1024)return out(400,{code:'P0001',message:'too big',hint:'share_too_big'}); if(t!=='shared_notes'&&!u)return out(401,{message:'jwt'}); const row={...r,...(t!=='shared_notes'&&{user_id:u.id}),server_updated_at:Date.now(),created_at:r.created_at??new Date().toISOString()};const i=t==='shared_notes'?-1:db[t].findIndex(x=>x.id===r.id);i<0?db[t].unshift(row):Object.assign(db[t][i],row)}return out(201)}
   if(m==='PATCH'){const r=db[t].filter(match);r.forEach(x=>Object.assign(x,body));return out(200,r)}
   if(m==='DELETE'){ if(flags.failDelete)return route.abort(); db[t]=db[t].filter(x=>!match(x));return out(204)}}
  return out(404,{message:'?'+p})}
@@ -71,4 +75,4 @@ const has=(txt,re)=>re.test(txt);
 
 /** Call at the end of each test file: prints the result and fails the run if anything went wrong. */
 async function finish(){console.log(`${pass} passed, ${fail} failed; page errors:`,[...new Set(errs)],'outside:',[...ext].slice(0,6),'console:',[...cons].slice(0,6));await br.close();srv.close();if(fail||errs.length||!pass)process.exitCode=1}
-export { srv, O, fs, users, db, mails, flags, addUser, br, ok, device, dlg, openAuth, signIn, guestNo, newNote, sees, closeAuth, link, reset, unlock, run, boards, canvas, rect, scene, side, tab, shots, errs, ext, cons, finish };
+export { loginCode, passwordsSeen, srv, O, fs, users, db, mails, flags, addUser, br, ok, device, dlg, openAuth, signIn, guestNo, newNote, sees, closeAuth, link, reset, unlock, run, boards, canvas, rect, scene, side, tab, shots, errs, ext, cons, finish };

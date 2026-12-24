@@ -46,6 +46,7 @@ import {
   resolveNotePair,
   purgeNoteInCloud,
   setCloudWriteListener,
+  retryRefusedNotes,
   reencryptUnreadable,
   LOCKED_FOLDER,
 } from '../utils/supabaseSync';
@@ -542,6 +543,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   // Keep sync bookkeeping per account, and surface failed uploads in the sync status
   useEffect(() => {
     setSyncUser(user ? user.id : null);
+    retryRefusedNotes();
     if (!user) {
       setCloudWriteListener(null);
       return;

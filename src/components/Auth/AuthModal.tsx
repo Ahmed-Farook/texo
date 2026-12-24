@@ -16,6 +16,7 @@ import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
+import { getCloudLimit, retryRefusedNotes } from '../../utils/supabaseSync';
 import { TexoLogo } from '../common/TexoLogo';
 
 export const AuthModal: React.FC = () => {
@@ -48,6 +49,7 @@ export const AuthModal: React.FC = () => {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   if (!isAuthModalOpen) return null;
+  const cloudLimit = syncStatus === 'error' ? getCloudLimit() : null;
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -271,28 +273,36 @@ export const AuthModal: React.FC = () => {
 
                 {/* Sync Now Action Card */}
                 <div className="pt-2">
-                  <div className="flex items-center justify-between p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/60 border border-neutral-200/80 dark:border-neutral-700/60">
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/60 border border-neutral-200/80 dark:border-neutral-700/60">
                     <div className="flex items-center space-x-2 text-left">
                       <Cloud
                         size={16}
-                        className={
+                        className={`shrink-0 ${
                           syncStatus === 'syncing'
                             ? 'text-amber-500 animate-pulse'
                             : syncStatus === 'error'
                             ? 'text-red-500'
                             : 'text-emerald-500'
-                        }
+                        }`}
                       />
                       <div className="text-xs">
                         <p className="font-semibold text-neutral-800 dark:text-neutral-200">
                           {syncStatus === 'syncing'
                             ? 'Syncing notes & checklists...'
                             : syncStatus === 'error'
-                            ? 'Sync issue encountered'
+                            ? cloudLimit?.kind === 'full'
+                              ? 'Your cloud storage is full'
+                              : cloudLimit
+                              ? 'A note is too big to sync'
+                              : 'Sync issue encountered'
                             : 'All changes synced'}
                         </p>
-                        <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                          Cross-platform (Web, Android, Desktop)
+                        <p className={cloudLimit ? 'mt-1 text-xs leading-snug text-neutral-600 dark:text-neutral-300' : 'text-[10px] text-neutral-500 dark:text-neutral-400'}>
+                          {cloudLimit?.kind === 'full'
+                            ? 'Notes that don\'t fit stay on this device only. Delete some pictures, or notes with pictures (also from Recently Deleted), then sync again.'
+                            : cloudLimit
+                            ? `"${cloudLimit.noteTitle}" stays on this device only. Remove some of its pictures to sync it.`
+                            : 'Cross-platform (Web, Android, Desktop)'}
                         </p>
                       </div>
                     </div>
@@ -302,10 +312,11 @@ export const AuthModal: React.FC = () => {
                       onClick={async () => {
                         triggerHaptic();
                         setIsManualSyncing(true);
+                        retryRefusedNotes();
                         await syncWithCloud(true, true);
                         setIsManualSyncing(false);
                       }}
-                      className="flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-apple-yellow text-white hover:bg-apple-yellowHover active:scale-95 transition-all disabled:opacity-50"
+                      className="shrink-0 flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-apple-yellow text-white hover:bg-apple-yellowHover active:scale-95 transition-all disabled:opacity-50"
                     >
                       <RefreshCw size={12} className={isManualSyncing || syncStatus === 'syncing' ? 'animate-spin' : ''} />
                       <span>Sync</span>

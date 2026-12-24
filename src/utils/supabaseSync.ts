@@ -398,6 +398,41 @@ export async function fetchUserFolders(key: CryptoKey | null, existingFolders?: 
   }
 }
 
+/** A limit in the cloud (see supabase/note_limits_migration.sql) that keeps notes from being saved there. */
+export interface CloudLimit {
+  kind: 'full' | 'too-big';
+  noteTitle: string;
+}
+
+/** Notes the cloud refused. Sending them again every 20 seconds would only waste data. */
+const refused = new Map<string, { updatedAt: number; until: number; limit: CloudLimit }>();
+const REFUSED_FULL_MS = 10 * 60_000;
+
+const isRefused = (note: Note): boolean => {
+  const entry = refused.get(note.id);
+  return Boolean(entry && entry.updatedAt === note.updatedAt && Date.now() < entry.until);
+};
+
+function noteRefusal(note: Note, error: { hint?: string | null } | null): void {
+  const kind = error?.hint === 'note_too_big' ? 'too-big' : error?.hint === 'cloud_full' ? 'full' : null;
+  if (!kind) return;
+  refused.set(note.id, {
+    updatedAt: note.updatedAt,
+    until: kind === 'full' ? Date.now() + REFUSED_FULL_MS : Infinity,
+    limit: { kind, noteTitle: note.title?.trim() || 'Untitled' },
+  });
+}
+
+export function getCloudLimit(): CloudLimit | null {
+  const limits = [...refused.values()].map((r) => r.limit);
+  return limits.find((l) => l.kind === 'full') ?? limits[0] ?? null;
+}
+
+/** For the Sync button, and when another account signs in. */
+export function retryRefusedNotes(): void {
+  refused.clear();
+}
+
 type CloudWriteListener = (ok: boolean) => void;
 let cloudWriteListener: CloudWriteListener | null = null;
 
@@ -415,6 +450,7 @@ function reportWrite(ok: boolean): void {
 function markUploaded(note: Note, userId: string): void {
   // Finished after switching accounts: the bookkeeping now belongs to someone else
   if (!isSyncUser(userId)) return;
+  refused.delete(note.id);
   if (note.isPurged) {
     forgetSyncBase(note.id);
   } else {
@@ -424,13 +460,18 @@ function markUploaded(note: Note, userId: string): void {
 
 /** Uploads notes; returns true only if every note was saved. */
 export async function batchUpsertNotesToCloud(
-  notes: Note[],
+  allNotes: Note[],
   userId: string,
   key: CryptoKey | null
 ): Promise<boolean> {
-  if (!notes || notes.length === 0) return true;
+  if (!allNotes || allNotes.length === 0) return true;
   if (!key) return false; // Never upload unencrypted
-  let allOk = true;
+  const notes = allNotes.filter((n) => !isRefused(n));
+  let allOk = notes.length === allNotes.length;
+  if (notes.length === 0) {
+    reportWrite(false);
+    return false;
+  }
   try {
     notes.forEach((n) => noteOwnWrite(n.id, n.updatedAt));
     const payloads = await Promise.all(notes.map((n) => noteToDb(n, userId, key)));
@@ -445,6 +486,7 @@ export async function batchUpsertNotesToCloud(
           const { error: indErr } = await supabase.from('notes').upsert(payloads[i]);
           if (indErr) {
             allOk = false;
+            noteRefusal(notes[i], indErr);
             console.warn('Individual note upsert failed:', notes[i].id, indErr);
           } else {
             markUploaded(notes[i], userId);
@@ -509,6 +551,7 @@ export async function upsertNoteToCloud(note: Note, userId: string, key: CryptoK
     const { error } = await supabase.from('notes').upsert(payload);
     if (error) {
       console.warn('Error upserting note to Supabase:', error);
+      noteRefusal(note, error);
       reportWrite(false);
       return false;
     }

@@ -26,6 +26,7 @@ import {
   openNotesKey,
 } from '../utils/crypto';
 import { getDeviceKey, getKeyRecord, getRecoveryRecord } from '../utils/accountKeys';
+import { checkPassword, LOGIN_MARK, makeLoginCode, rememberCode, signInWith } from '../utils/login';
 import {
   syncCloudCredentialsToAndroidWidget,
   clearCloudCredentialsFromAndroidWidget,
@@ -70,8 +71,19 @@ interface AuthContextType {
   signIn: (email: string, password: string) => Promise<{ error: AuthError | null; locked?: boolean }>;
   signUp: (email: string, password: string) => Promise<{ error: AuthError | null; needsEmailConfirmation?: boolean }>;
   signOut: () => Promise<void>;
-  changePassword: (newPassword: string) => Promise<{ error: Error | null }>;
-  deleteAccount: () => Promise<{ error: Error | null }>;
+  /** Both ask for the current password, so an unlocked device isn't enough */
+  changePassword: (currentPassword: string, newPassword: string) => Promise<{ error: Error | null }>;
+  deleteAccount: (currentPassword: string) => Promise<{ error: Error | null }>;
+}
+
+async function checkCurrentPassword(email: string, password: string): Promise<Error | null> {
+  const result = await checkPassword(email, password);
+  if (result === 'right') return null;
+  return new Error(
+    result === 'wrong'
+      ? "That isn't your current password. Nothing was changed."
+      : "Couldn't check your password. Check your connection and try again."
+  );
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -216,10 +228,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setSyncStatus('syncing');
     isSigningInRef.current = true;
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
+      const { data, error } = await signInWith(supabase, email, password);
       if (error) {
         setSyncStatus('error');
         return { error };
@@ -275,10 +284,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
     const { data, error } = await supabase.auth.signUp({
       email,
-      password,
+      password: await makeLoginCode(password, email),
       options: {
         emailRedirectTo,
-        data: { texo_key },
+        data: { texo_key, ...LOGIN_MARK },
       },
     });
     if (error) {
@@ -287,6 +296,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
 
     const needsEmailConfirmation = !data.session;
+    // Without a session the address may already belong to an older account
+    if (data.session) rememberCode(email);
     if (data.session && data.user) {
       await storeKey(data.user.id, notesKey);
       setSession(data.session);
@@ -398,23 +409,29 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setSyncStatus('synced');
   }, [user]);
 
-  const changePassword = useCallback(async (newPassword: string) => {
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     if (!user || !user.email) {
       return { error: new Error('User not logged in') };
     }
     if (!encryptionKey) {
       return { error: new Error('Unlock your notes first: tap the cloud icon and enter your password.') };
     }
+    const problem = await checkCurrentPassword(user.email, currentPassword);
+    if (problem) return { error: problem };
     setSyncStatus('syncing');
     try {
       // The notes keep their key. It is saved locked with the new password in the same request that
       // changes the password, so there is never a moment where neither password opens the notes.
       const texo_key = await lockWithPassword(encryptionKey, await derivePasswordLock(newPassword, user.email));
-      const { data, error } = await supabase.auth.updateUser({ password: newPassword, data: { texo_key } });
+      const { data, error } = await supabase.auth.updateUser({
+        password: await makeLoginCode(newPassword, user.email),
+        data: { texo_key, ...LOGIN_MARK },
+      });
       if (error) {
         setSyncStatus('error');
         return { error };
       }
+      rememberCode(user.email);
       setUser(data.user);
       setSyncStatus('synced');
       return { error: null };
@@ -424,10 +441,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   }, [user, encryptionKey]);
 
-  const deleteAccount = useCallback(async () => {
-    if (!user) {
+  const deleteAccount = useCallback(async (currentPassword: string) => {
+    if (!user || !user.email) {
       return { error: new Error('User not logged in') };
     }
+    const problem = await checkCurrentPassword(user.email, currentPassword);
+    if (problem) return { error: problem };
     setSyncStatus('syncing');
 
     try {

@@ -26,6 +26,7 @@ import { SharedLinksRow } from './SharedLinksRow';
 import { MobilePageHeader } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
 import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
+import { sendsPassword } from '../../utils/login';
 import { hasWidgets } from '../../utils/widgetSync';
 import { canUseAppLock, isAppLockOn, setAppLock } from '../../utils/appLock';
 import { CURRENT_VERSION, UpdateInfo } from '../../utils/updateChecker';
@@ -71,13 +72,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenUpdate,
   isPage = false,
 }) => {
-  const { user, openAuthModal, changePassword, deleteAccount } = useAuth();
+  const { user, openAuthModal, changePassword, deleteAccount, sendPasswordReset } = useAuth();
   const { detachAccountNotes, theme, toggleTheme, importNotes, exportAllNotes } = useNotes();
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -100,6 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (isOpen) return;
     setIsChangingPassword(false);
     setIsConfirmingDelete(false);
+    setCurrentPassword('');
     setNewPassword('');
     setConfirmNewPassword('');
     setErrorMsg(null);
@@ -125,11 +128,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     triggerHaptic();
     setIsBusy(true);
     try {
-      const { error } = await changePassword(newPassword);
+      const { error } = await changePassword(currentPassword, newPassword);
       if (error) {
         setErrorMsg(error.message);
       } else {
         setSuccessMsg('Password updated.');
+        setCurrentPassword('');
         setNewPassword('');
         setConfirmNewPassword('');
         setIsChangingPassword(false);
@@ -141,12 +145,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
-  const handleDeleteAccount = async () => {
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
     triggerHaptic();
     setIsBusy(true);
     setErrorMsg(null);
     try {
-      const { error } = await deleteAccount();
+      const { error } = await deleteAccount(currentPassword);
       if (error) {
         setErrorMsg(error.message);
       } else {
@@ -158,6 +163,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setIsBusy(false);
     }
+  };
+
+  const handleForgotPassword = async () => {
+    if (!user?.email) return;
+    triggerHaptic();
+    setErrorMsg(null);
+    setIsBusy(true);
+    const { error } = await sendPasswordReset(user.email).finally(() => setIsBusy(false));
+    if (error) setErrorMsg("The email couldn't be sent. Try again in a few minutes.");
+    else setSuccessMsg(`We sent a link to ${user.email}. Open it to choose a new password.`);
   };
 
   const handleExportAll = async () => {
@@ -420,6 +435,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 aria-expanded={isChangingPassword}
                 onClick={() => {
                   setIsChangingPassword((prev) => !prev);
+                  setIsConfirmingDelete(false);
+                  setCurrentPassword('');
                   setErrorMsg(null);
                   setSuccessMsg(null);
                 }}
@@ -437,8 +454,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {isChangingPassword && (
                 <form onSubmit={handleChangePassword} className="px-3.5 pb-3.5 pt-1 space-y-2.5">
                   <p className="text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] leading-relaxed">
-                    Update texō on your other devices first. You may need to sign in there again with the new password.
+                    Update texō on your other devices first. You'll need to sign in there again with the new password.
+                    {sendsPassword(user) &&
+                      ' From then on, your password never leaves your devices: signing in sends a code made from it.'}
                   </p>
+                  <input
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    aria-label="Current password"
+                    placeholder="Current password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    className={input}
+                  />
                   <input
                     type="password"
                     required
@@ -466,6 +495,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   >
                     {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Update password'}
                   </button>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={handleForgotPassword}
+                    className="w-full py-1.5 text-xs font-semibold text-[#213A50] dark:text-[#7EAAD0] disabled:opacity-50"
+                  >
+                    Forgot your current password?
+                  </button>
                 </form>
               )}
             </div>
@@ -478,7 +515,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 onClick={() => {
                   setIsConfirmingDelete(true);
+                  setIsChangingPassword(false);
+                  setCurrentPassword('');
                   setErrorMsg(null);
+                  setSuccessMsg(null);
                 }}
                 className={`${row} text-red-600 dark:text-red-400`}
               >
@@ -488,17 +528,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </span>
               </button>
             ) : (
-              <div className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
+              <form onSubmit={handleDeleteAccount} className="p-3.5 bg-red-50 dark:bg-red-950/30 space-y-2.5">
                 <p className="text-xs font-semibold text-red-700 dark:text-red-300">Permanently delete account?</p>
                 <p className="text-[11px] text-red-600/90 dark:text-red-400/90 leading-relaxed">
                   This will permanently delete all your encrypted notes, folders and shared links from the cloud and sign
                   you out. Notes already on this device stay here. This action cannot be undone.
                 </p>
+                <input
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  aria-label="Current password"
+                  placeholder="Your password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className={input}
+                />
                 <div className="flex items-center space-x-2 pt-1">
                   <button
-                    type="button"
+                    type="submit"
                     disabled={isBusy}
-                    onClick={handleDeleteAccount}
                     className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
                   >
                     {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Yes, delete account'}
@@ -506,13 +555,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     disabled={isBusy}
-                    onClick={() => setIsConfirmingDelete(false)}
+                    onClick={() => {
+                      setIsConfirmingDelete(false);
+                      setCurrentPassword('');
+                      setErrorMsg(null);
+                    }}
                     className="px-3 py-2 rounded-lg border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors"
                   >
                     Cancel
                   </button>
                 </div>
-              </div>
+              </form>
             )}
           </div>
         )}

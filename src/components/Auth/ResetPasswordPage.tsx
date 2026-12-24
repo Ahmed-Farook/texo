@@ -14,6 +14,7 @@ import {
   openNotesKey,
 } from '../../utils/crypto';
 import { getDeviceKey, getKeyRecord, getRecoveryRecord } from '../../utils/accountKeys';
+import { LOGIN_MARK, makeLoginCode, rememberCode } from '../../utils/login';
 import { TexoLogo } from '../common/TexoLogo';
 
 interface Account {
@@ -123,9 +124,12 @@ export const ResetPasswordPage: React.FC<{ link: PasswordResetLink | 'expired' }
       const data = notesKey
         ? { texo_key: await lockWithPassword(notesKey, passwordKey) }
         : getKeyRecord(user)
-        ? undefined
+        ? {}
         : { texo_key: LOST_KEY_RECORD };
-      const { error: updateError } = await client.auth.updateUser({ password, ...(data && { data }) });
+      const { error: updateError } = await client.auth.updateUser({
+        password: await makeLoginCode(password, user.email!),
+        data: { ...data, ...LOGIN_MARK },
+      });
       if (updateError) {
         return setError(
           updateError.name === 'AuthRetryableFetchError'
@@ -133,6 +137,7 @@ export const ResetPasswordPage: React.FC<{ link: PasswordResetLink | 'expired' }
             : updateError.message
         );
       }
+      rememberCode(user.email!);
       setNotesStayLocked(!notesKey);
       setStep('done');
       client.auth.signOut({ scope: 'local' }).catch(() => {});
