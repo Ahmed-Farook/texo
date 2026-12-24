@@ -1,5 +1,7 @@
 {
   "framework": "vite",
+  "buildCommand": "npm run build && node scripts/wait-for-tests.mjs",
+  "ignoreCommand": "git log -1 --format=%B | grep -qF '[skip ci]'",
   "cleanUrls": false,
   "rewrites": [
     {

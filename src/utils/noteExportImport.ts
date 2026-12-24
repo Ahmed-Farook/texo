@@ -425,7 +425,7 @@ export function formatNoteForExport(
 /**
  * Sanitizes a filename so it is safe on macOS, Windows, and Android.
  */
-function sanitizeFilename(name: string): string {
+export function sanitizeFilename(name: string): string {
   return (
     (name || 'Untitled')
       .replace(/[<>:"/\\|?*\x00-\x1F]/g, '_')
@@ -433,6 +433,14 @@ function sanitizeFilename(name: string): string {
       .trim()
       .slice(0, 80) || 'Untitled'
   );
+}
+
+/** A path not used before, ignoring case like macOS and Windows do. Adds it to `used`. */
+export function uniqueName(path: string, ext: string, used: Set<string>): string {
+  let name = `${path}.${ext}`;
+  for (let i = 2; used.has(name.toLowerCase()); i++) name = `${path} (${i}).${ext}`;
+  used.add(name.toLowerCase());
+  return name;
 }
 
 /**
@@ -449,41 +457,40 @@ export function downloadBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+const blobToBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(reader.error);
+    reader.onload = () => resolve((reader.result as string).split(',')[1] ?? '');
+    reader.readAsDataURL(blob);
+  });
+
 /**
  * Universal export delivery handler supporting:
  * 1. Capacitor Native Android & iOS (saves to device cache and summons native Share / Save sheet)
  * 2. Mobile web browsers (uses Web Share API if supported)
  * 3. Desktop / Web browser standard download
+ *
+ * False if the user closed the share sheet. Throws if the file couldn't be made.
  */
-export async function saveOrShareBlob(blob: Blob, filename: string): Promise<void> {
+export async function saveOrShareBlob(blob: Blob, filename: string): Promise<boolean> {
   // 1. Capacitor Native App on Android or iOS
   if (Capacitor.isNativePlatform()) {
+    // In parts, so a big file doesn't have to fit in memory as text. Whole groups of 3 bytes join up as base64.
+    const PART = 3 * 1024 * 1024;
+    const file = { path: filename, directory: Directory.Cache };
+    for (let start = 0; start === 0 || start < blob.size; start += PART) {
+      const data = await blobToBase64(blob.slice(start, start + PART));
+      if (start === 0) await Filesystem.writeFile({ ...file, data });
+      else await Filesystem.appendFile({ ...file, data });
+    }
+    const { uri } = await Filesystem.getUri(file);
     try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = reject;
-        reader.onload = () => {
-          const res = reader.result as string;
-          const commaIdx = res.indexOf(',');
-          resolve(commaIdx >= 0 ? res.substring(commaIdx + 1) : res);
-        };
-        reader.readAsDataURL(blob);
-      });
-
-      const savedFile = await Filesystem.writeFile({
-        path: filename,
-        data: base64Data,
-        directory: Directory.Cache,
-      });
-
-      await Share.share({
-        title: filename,
-        url: savedFile.uri,
-        dialogTitle: `Export ${filename}`,
-      });
-      return;
-    } catch (nativeErr) {
-      console.warn('Capacitor native export failed, falling back to browser download:', nativeErr);
+      await Share.share({ title: filename, url: uri, dialogTitle: `Export ${filename}` });
+      return true;
+    } catch (err) {
+      if (/cancel/i.test((err as Error)?.message || '')) return false;
+      throw err;
     }
   }
 
@@ -498,17 +505,18 @@ export async function saveOrShareBlob(blob: Blob, filename: string): Promise<voi
           files: [file],
           title: filename,
         });
-        return;
+        return true;
       }
     } catch (shareErr) {
       if ((shareErr as any)?.name === 'AbortError') {
-        return; // User intentionally dismissed the share sheet
+        return false; // User intentionally dismissed the share sheet
       }
     }
   }
 
   // 3. Desktop / standard web fallback
   downloadBlob(blob, filename);
+  return true;
 }
 
 /**

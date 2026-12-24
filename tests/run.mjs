@@ -10,6 +10,7 @@ const groups = (file) =>
 const PORT = 5173;
 const tests = [
   ['tests/note-keys.mjs'],
+  ['tests/wait-for-tests.mjs'],
   ['tests/math-input.mjs'],
   ['tests/pdf-export.mjs'],
   ...fs.readdirSync(new URL('tests/app', root)).filter((f) => f !== 'harness.mjs').flatMap((f) => groups(`tests/app/${f}`)),

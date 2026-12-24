@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   Key,
   Loader2,
   LogIn,
@@ -63,7 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   isPage = false,
 }) => {
   const { user, openAuthModal, changePassword, deleteAccount } = useAuth();
-  const { detachAccountNotes, theme, toggleTheme, importNotes } = useNotes();
+  const { detachAccountNotes, theme, toggleTheme, importNotes, exportAllNotes } = useNotes();
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -72,6 +73,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportMsg, setExportMsg] = useState<{ text: string; isError?: boolean } | null>(null);
 
   // Never leave a typed password or an open delete confirmation behind
   useEffect(() => {
@@ -82,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConfirmNewPassword('');
     setErrorMsg(null);
     setSuccessMsg(null);
+    setExportMsg(null);
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -137,6 +141,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleExportAll = async () => {
+    triggerHaptic();
+    setIsExporting(true);
+    setExportMsg(null);
+    try {
+      const { isSaved, count, leftOutLocked, unreadable } = await exportAllNotes();
+      const parts: string[] = [];
+      if (count === 0) parts.push('There are no notes to export yet.');
+      else if (isSaved) parts.push(count === 1 ? '1 note exported.' : `${count} notes exported.`);
+      if (isSaved || count === 0) {
+        if (leftOutLocked > 0) {
+          parts.push(
+            leftOutLocked === 1
+              ? "1 locked note was left out because it isn't encrypted yet. Open it once with its password, then export again."
+              : `${leftOutLocked} locked notes were left out because they aren't encrypted yet. Open each once with its password, then export again.`
+          );
+        }
+        if (unreadable > 0) {
+          parts.push(`${unreadable === 1 ? '1 note' : `${unreadable} notes`} in your account can't be opened on this device, so ${unreadable === 1 ? "it isn't" : "they aren't"} in the file.`);
+        }
+      }
+      setExportMsg(parts.length > 0 ? { text: parts.join(' '), isError: count > 0 && leftOutLocked + unreadable > 0 } : null);
+    } catch (err) {
+      console.error('Export failed:', err);
+      setExportMsg({ text: "The file couldn't be saved. Check that this device has free space, then try again.", isError: true });
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
   const hasUpdate = Boolean(updateInfo?.hasUpdate);
   const updateText = isCheckingUpdates
     ? 'Checking for updates...'
@@ -185,35 +219,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 />
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic();
-                importInputRef.current?.click();
-              }}
-              className={row}
-            >
-              <span className="flex items-center gap-2.5">
-                <Upload size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
-                Import notes
-              </span>
-              <ChevronRight size={15} className="text-neutral-400" />
-            </button>
           </div>
-          <input
-            ref={importInputRef}
-            type="file"
-            multiple
-            accept=".txt,.md,.markdown,.html,.htm,.zip,text/plain,text/markdown,application/zip"
-            className="hidden"
-            onChange={async (e) => {
-              const files = e.target.files;
-              if (files && files.length > 0) await importNotes(files);
-              e.target.value = '';
-            }}
-          />
         </section>
       )}
+
+      <section className="space-y-2">
+        <SectionTitle>Your notes</SectionTitle>
+        <div className={cardClass}>
+          <button type="button" disabled={isExporting} onClick={handleExportAll} className={row}>
+            <span className="flex items-start gap-2.5 min-w-0">
+              {isExporting ? (
+                <Loader2 size={15} className="mt-0.5 shrink-0 animate-spin text-[#213A50] dark:text-[#7EAAD0]" />
+              ) : (
+                <Download size={15} className="mt-0.5 shrink-0 text-[#213A50] dark:text-[#7EAAD0]" />
+              )}
+              <span className="min-w-0">
+                {isExporting ? 'Preparing your notes...' : 'Export all notes'}
+                <span className="mt-0.5 block text-[13px] font-normal leading-snug text-[#4A5D6E] dark:text-[#A9BCCD]">
+                  One .zip file you can import again. Only locked notes are encrypted in it, so keep it somewhere private.
+                </span>
+              </span>
+            </span>
+            <ChevronRight size={15} className="shrink-0 text-neutral-400" />
+          </button>
+          {exportMsg && (
+            <p
+              role="status"
+              className={`px-3.5 py-3 flex items-start gap-2.5 text-[13px] leading-snug ${
+                exportMsg.isError ? 'text-[#8A4B08] dark:text-[#F0B66B]' : 'text-[#4A5D6E] dark:text-[#A9BCCD]'
+              }`}
+            >
+              {exportMsg.isError ? (
+                <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              ) : (
+                <CheckCircle2 size={15} className="mt-0.5 shrink-0" />
+              )}
+              <span>{exportMsg.text}</span>
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              importInputRef.current?.click();
+            }}
+            className={row}
+          >
+            <span className="flex items-center gap-2.5">
+              <Upload size={15} className="text-[#213A50] dark:text-[#7EAAD0]" />
+              Import notes
+            </span>
+            <ChevronRight size={15} className="text-neutral-400" />
+          </button>
+        </div>
+        <input
+          ref={importInputRef}
+          type="file"
+          multiple
+          accept=".txt,.md,.markdown,.html,.htm,.zip,text/plain,text/markdown,application/zip"
+          className="hidden"
+          onChange={async (e) => {
+            const files = e.target.files;
+            if (files && files.length > 0) await importNotes(files);
+            e.target.value = '';
+          }}
+        />
+      </section>
 
       {/* Customization (Android and Mac: widgets) */}
       {hasWidgets() && (

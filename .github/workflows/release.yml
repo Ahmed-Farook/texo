@@ -42,6 +42,11 @@ jobs:
           path: test-results
           if-no-files-found: ignore
 
+      # The website is built by Vercel, which waits for this (see scripts/wait-for-tests.mjs)
+      - name: Tell the website the result
+        if: success() || failure()
+        run: git push --force origin "HEAD:refs/tested/${{ job.status == 'success' && 'passed' || 'failed' }}"
+
   create-release:
     name: Ensure GitHub Release
     needs: test

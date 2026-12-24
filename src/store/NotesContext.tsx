@@ -80,6 +80,7 @@ import {
   exportSingleNote,
   exportNotesAsZip,
   parseImportedFiles,
+  saveOrShareBlob,
 } from '../utils/noteExportImport';
 import {
   createNoteLock,
@@ -92,6 +93,7 @@ import {
   PlainNote,
   sealNote,
 } from '../utils/lockedNote';
+import { Backup, createBackupZip, isUnencryptedLock, planRestore, readBackupZip } from '../utils/noteBackup';
 import { forgetNoteKey, readNoteKey, saveNoteKey } from '../utils/noteKeys';
 import { forgetVersions, getVersions, NoteVersion, recordChange } from '../utils/noteHistory';
 import { isStorageHealthy, onStorageHealth } from '../utils/noteStore';
@@ -177,6 +179,7 @@ interface NotesContextType {
   deleteFolders: (ids: string[]) => void;
   exportCurrentNote: (formatType: 'markdown' | 'txt' | 'html' | 'pdf', noteToExport?: Note) => Promise<void> | void;
   importNotes: (files: FileList | File[]) => Promise<number>;
+  exportAllNotes: () => Promise<ExportResult>;
 
   // Note Password Protection & Locking
   unlockedNoteIds: Set<string>;
@@ -241,6 +244,16 @@ async function hashNotePassword(password: string, salt: string = ''): Promise<st
 }
 
 /** A locked note whose password was entered: its text lives only here, in memory */
+export interface ExportResult {
+  /** False if there was nothing to save, or the share sheet was closed */
+  isSaved: boolean;
+  count: number;
+  /** Locked before v0.4.5 and not opened since, so not encrypted yet */
+  leftOutLocked: number;
+  /** In the account, but this device can't open them */
+  unreadable: number;
+}
+
 interface OpenedNote {
   plain: PlainNote;
   title: string;
@@ -1827,7 +1840,12 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         setImportedSharedToast('Unlock this note to export it');
         return;
       }
-      await exportSingleNote(targetNote, formatType);
+      try {
+        await exportSingleNote(targetNote, formatType);
+      } catch (err) {
+        console.error('Export failed:', err);
+        setImportedSharedToast("Couldn't export this note");
+      }
     },
     [activeNote]
   );
@@ -1840,7 +1858,13 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       const selected = notesRef.current.filter((n) => idSet.has(n.id));
       const readable = selected.filter((n) => !n.isLocked);
       const locked = selected.length - readable.length;
-      if (readable.length > 0) await exportNotesAsZip(readable, formatType);
+      try {
+        if (readable.length > 0) await exportNotesAsZip(readable, formatType);
+      } catch (err) {
+        console.error('Export failed:', err);
+        setImportedSharedToast("Couldn't export these notes");
+        return;
+      }
       if (locked > 0) {
         setImportedSharedToast(locked === 1 ? '1 locked note was left out' : `${locked} locked notes were left out`);
       }
@@ -1850,11 +1874,71 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     [selectedNoteIds]
   );
 
+  const exportRef = useRef<Promise<ExportResult> | null>(null);
+  // Everything except Recently Deleted, as one file (see noteBackup.ts)
+  const createExport = useCallback(async (): Promise<ExportResult> => {
+    // Include what was just typed into opened locked notes
+    for (let i = 0; i < 60 && (sealingRef.current.size > 0 || unsealedEditsRef.current.size > 0); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const all = notesRef.current.filter(
+      (n) => !n.isTrash && !n.isPurged && !n.isDraft && !(n.id === WELCOME_NOTE_ID && isWelcomeContent(n.content))
+    );
+    const kept = all.filter((n) => !isUnencryptedLock(n));
+    const result = { count: kept.length, leftOutLocked: all.length - kept.length, unreadable: unreadableRef.current.size };
+    if (kept.length === 0) return { ...result, isSaved: false };
+    const blob = await createBackupZip(kept, foldersRef.current.filter((f) => !f.isSystem));
+    const day = new Date();
+    const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+    return { ...result, isSaved: await saveOrShareBlob(blob, `texo-all-notes-${date}.zip`) };
+  }, []);
+
+  // Tapped again after leaving Settings: wait for the one being made, both would write the same file
+  const exportAllNotes = useCallback((): Promise<ExportResult> => {
+    exportRef.current ??= createExport().finally(() => (exportRef.current = null));
+    return exportRef.current;
+  }, [createExport]);
+
+  const restoreBackup = useCallback((backup: Backup): number => {
+    const { notes: restored, folders: newFolders } = planRestore(backup, notesRef.current, foldersRef.current, serverNow());
+    if (newFolders.length > 0) {
+      foldersRef.current = [...foldersRef.current, ...newFolders];
+      setFolders((prev) => [...prev, ...newFolders]);
+    }
+    if (restored.length > 0) {
+      notesRef.current = [...restored, ...notesRef.current];
+      setNotes((prev) => [...restored, ...prev]);
+    }
+    if (user && encryptionKeyRef.current) {
+      batchUpsertFoldersToCloud(newFolders, user.id, encryptionKeyRef.current);
+      batchUpsertNotesToCloud(restored, user.id, encryptionKeyRef.current);
+    }
+    const parts = [`${restored.length} ${restored.length === 1 ? 'note' : 'notes'} added`];
+    const same = backup.notes.length - restored.length;
+    if (same > 0) parts.push(`${same} already here`);
+    if (backup.damaged > 0) parts.push(`${backup.damaged} couldn't be read`);
+    setImportedSharedToast(parts.join(', '));
+    return restored.length;
+  }, [user]);
+
   // Import text / markdown / html / zip files into notes
   const importNotes = useCallback(
-    async (files: FileList | File[]): Promise<number> => {
+    async (allFiles: FileList | File[]): Promise<number> => {
+      const files: File[] = [];
+      let restoredCount = 0;
+      let hasBackup = false;
+      for (const file of Array.from(allFiles)) {
+        const backup = /\.zip$/i.test(file.name) ? await readBackupZip(file) : null;
+        if (backup) {
+          hasBackup = true;
+          restoredCount += restoreBackup(backup);
+        } else files.push(file);
+      }
       const parsed = await parseImportedFiles(files);
-      if (parsed.length === 0) return 0;
+      if (parsed.length === 0) {
+        if (!hasBackup) setImportedSharedToast('No notes found in that file');
+        return restoredCount;
+      }
 
       const targetFolder =
         selectedFolderId === 'trash' ||
@@ -1888,9 +1972,9 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         });
       }
 
-      return created.length;
+      return created.length + restoredCount;
     },
-    [selectedFolderId, user, setActiveNoteId]
+    [selectedFolderId, user, setActiveNoteId, restoreBackup]
   );
 
   // Locked notes (see lockedNote.ts)
@@ -2284,6 +2368,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         deleteFolders,
         exportCurrentNote,
         importNotes,
+        exportAllNotes,
         unlockedNoteIds,
         unlockNote,
         unlockNoteWithBiometrics,
