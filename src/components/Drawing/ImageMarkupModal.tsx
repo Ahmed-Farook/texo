@@ -11,6 +11,7 @@ import {
   Maximize2,
 } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
+import { useCloseOnBack } from '../../utils/backButton';
 import { getHistoryShortcut } from '../../utils/historyShortcut';
 import { InNoteStroke, InNotePoint } from './InNoteCanvas';
 
@@ -62,6 +63,7 @@ export const ImageMarkupModal: React.FC<ImageMarkupModalProps> = ({
   const currentStrokeRef = useRef<InNoteStroke | null>(null);
 
   // Initialize strokes from initialStrokesJson
+  useCloseOnBack(isOpen, onClose);
   useEffect(() => {
     if (!isOpen) return;
     if (initialStrokesJson) {

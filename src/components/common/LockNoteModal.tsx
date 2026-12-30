@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Lock, Eye, EyeOff, KeyRound, X, Fingerprint } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
+import { useCloseOnBack } from '../../utils/backButton';
 import { DeviceUnlock, getDeviceUnlock } from '../../utils/noteKeys';
 import { Note } from '../../types/note';
 
@@ -35,6 +36,7 @@ export const LockNoteModal: React.FC<LockNoteModalProps> = ({
   const [deviceUnlock, setDeviceUnlock] = useState<DeviceUnlock | null>(null);
   const hasAutoPromptedRef = useRef(false);
 
+  useCloseOnBack(isOpen, onClose);
   useEffect(() => {
     if (isOpen) {
       hasAutoPromptedRef.current = false;

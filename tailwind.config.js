@@ -6,6 +6,15 @@ export default {
   ],
   darkMode: 'class',
   theme: {
+    screens: {
+      sm: '640px',
+      // The desktop layout, and everything else. Keep md equal to DESKTOP_QUERY in src/utils/screen.ts.
+      md: { raw: '(min-width: 960px), (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine)' },
+      phone: { raw: '(max-width: 767.98px), (max-width: 959.98px) and (max-height: 500.98px) and (pointer: coarse)' },
+      lg: '1024px',
+      xl: '1280px',
+      '2xl': '1536px',
+    },
     extend: {
       colors: {
         apple: {

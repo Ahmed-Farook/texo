@@ -7,6 +7,7 @@ import { NoteVersion } from '../../utils/noteHistory';
 import { noteKind } from '../../utils/lockedNote';
 import { parseBoard } from '../../utils/whiteboard';
 import { triggerHaptic } from '../../utils/haptics';
+import { useCloseOnBack } from '../../utils/backButton';
 
 const formatTime = (time: number) =>
   new Date(time).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
@@ -43,6 +44,7 @@ export const VersionHistoryModal: React.FC<{ note: Note | null; isOpen: boolean;
   const [shown, setShown] = useState<NoteVersion | null>(null);
   const noteId = note?.id;
 
+  useCloseOnBack(isOpen, onClose);
   useEffect(() => {
     if (!isOpen || !noteId) return;
     let isCurrent = true;
