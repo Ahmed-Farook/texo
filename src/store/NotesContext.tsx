@@ -81,9 +81,9 @@ import {
 import {
   exportSingleNote,
   exportNotesAsZip,
-  parseImportedFiles,
   saveOrShareBlob,
 } from '../utils/noteExportImport';
+import { parseImportedFiles } from '../utils/noteImport';
 import {
   createNoteLock,
   isSealedNote,
@@ -1961,10 +1961,10 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         content: item.content,
         plainTextPreview: item.plainTextPreview,
         folderId: targetFolder,
-        isPinned: false,
+        isPinned: item.isPinned === true,
         isTrash: false,
-        createdAt: now + idx,
-        updatedAt: now + idx,
+        createdAt: item.createdAt ?? item.updatedAt ?? now + idx,
+        updatedAt: item.updatedAt ?? item.createdAt ?? now + idx,
       }));
 
       setNotes((prev) => [...created, ...prev]);

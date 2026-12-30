@@ -331,7 +331,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ref={importInputRef}
           type="file"
           multiple
-          accept=".txt,.md,.markdown,.html,.htm,.zip,text/plain,text/markdown,application/zip"
+          accept=".txt,.md,.markdown,.html,.htm,.zip,.enex,.json,.textpack,.bear2bk,text/plain,text/markdown,application/zip"
           className="hidden"
           onChange={async (e) => {
             const files = e.target.files;
