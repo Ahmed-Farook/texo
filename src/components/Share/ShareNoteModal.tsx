@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Share2, Copy, Check, Loader2, Globe, Link2 } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
+import { useCloseOnBack } from '../../utils/backButton';
 import { Note } from '../../types/note';
 import { useAuth } from '../../store/AuthContext';
 import {
@@ -41,6 +42,7 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
   noteRef.current = note;
 
   // Opening this window never shares anything: it only looks up whether the note is shared already
+  useCloseOnBack(isOpen, onClose);
   useEffect(() => {
     setShare(null);
     setMessage(null);

@@ -26,6 +26,7 @@ import {
   isUneditedDraftNote,
 } from '../utils/storage';
 import { triggerHaptic } from '../utils/haptics';
+import { isDesktopWidth } from '../utils/screen';
 import { useAuth } from './AuthContext';
 import { supabase } from '../lib/supabase';
 import {
@@ -289,7 +290,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
-      return window.innerWidth >= 768;
+      return isDesktopWidth();
     }
     return true;
   });
@@ -1672,7 +1673,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     if (activeNoteId === id) {
-      const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+      const isMobileViewport = !isDesktopWidth();
       if (isMobileViewport) {
         setActiveNoteIdState(null);
         setMobileView('list');
@@ -2213,7 +2214,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     }
 
     if (activeNoteId && idsToRemove.has(activeNoteId)) {
-      const isMobileViewport = typeof window !== 'undefined' && window.innerWidth < 768;
+      const isMobileViewport = !isDesktopWidth();
       if (isMobileViewport) {
         setActiveNoteIdState(null);
         setMobileView('list');

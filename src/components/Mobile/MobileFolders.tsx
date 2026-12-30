@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronRight, Folder, FolderPlus, MoreHorizontal, Pencil, Trash2, X } from 'lucide-react';
 import { useNotes } from '../../store/NotesContext';
+import { useCloseOnBack } from '../../utils/backButton';
 import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
@@ -10,8 +11,6 @@ interface MobileFoldersProps {
   onOpenFolder: (folderId: string) => void;
   onOpenSettings: () => void;
   hasUpdate: boolean;
-  /** Lets the Android back button close what's open here first. Returns false when nothing was. */
-  backRef: React.MutableRefObject<(() => boolean) | null>;
 }
 
 const HOLD_MS = 450;
@@ -72,7 +71,7 @@ const NameForm: React.FC<{
   );
 };
 
-export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOpenSettings, hasUpdate, backRef }) => {
+export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOpenSettings, hasUpdate }) => {
   const { notes, folders, createFolder, renameFolder, deleteFolder, deleteFolders } = useNotes();
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -92,23 +91,16 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
     setSelectedIds([]);
   };
 
-  // Re-assigned every render so it always sees what's open now
-  backRef.current = () => {
+  // Back closes what's open here first
+  useCloseOnBack(Boolean(deleting || actionFolder || isSelecting || isAdding || editingId), () => {
     if (deleting) setDeleting(null);
     else if (actionFolder) setActionFolder(null);
     else if (isSelecting) stopSelecting();
-    else if (isAdding || editingId) {
+    else {
       setIsAdding(false);
       setEditingId(null);
-    } else return false;
-    return true;
-  };
-  useEffect(
-    () => () => {
-      backRef.current = null;
-    },
-    [backRef]
-  );
+    }
+  });
 
   // Holding a folder opens the same options as its ••• button
   const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

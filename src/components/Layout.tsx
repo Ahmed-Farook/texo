@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useSyncExternalStore } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { TopNavbar } from './Header/TopNavbar';
@@ -18,18 +18,14 @@ import { MobileNav, MobileTab, NewItemKind } from './Mobile/MobileNav';
 import { MobileFolders } from './Mobile/MobileFolders';
 import { Whiteboard } from './Whiteboard/Whiteboard';
 import { isWhiteboardNote } from '../utils/whiteboard';
-import { handleBack } from '../utils/backButton';
+import { handleBack, useOpenCount } from '../utils/backButton';
+import { isDesktopWidth, useIsDesktop } from '../utils/screen';
+import { isWebsite } from '../utils/device';
+import { useBrowserBack } from '../hooks/useBrowserBack';
 import { useKeyboardOpen } from '../hooks/useKeyboardOpen';
 
-// Matches Tailwind's md breakpoint, where the desktop layout starts
-const desktopQuery = window.matchMedia('(min-width: 768px)');
 // Sections with a place of their own in the phone's bottom bar; anything else is a folder
 const SECTION_IDS = ['default', 'checklists', 'whiteboards'];
-const isDesktopWidth = () => desktopQuery.matches;
-const onWidthChange = (callback: () => void) => {
-  desktopQuery.addEventListener('change', callback);
-  return () => desktopQuery.removeEventListener('change', callback);
-};
 
 export const Layout: React.FC = () => {
   const {
@@ -57,7 +53,7 @@ export const Layout: React.FC = () => {
     unlockedNoteIds,
   } = useNotes();
   // Both layouts are always in the page, but only one board may be open at a time
-  const isDesktop = useSyncExternalStore(onWidthChange, isDesktopWidth);
+  const isDesktop = useIsDesktop();
   // A locked board shows the note's own lock screen first
   const board =
     activeNote && isWhiteboardNote(activeNote) && !(activeNote.isLocked && !unlockedNoteIds.has(activeNote.id))
@@ -87,7 +83,6 @@ export const Layout: React.FC = () => {
   const isCreateMenuOpenRef = useRef(isCreateMenuOpen);
   isCreateMenuOpenRef.current = isCreateMenuOpen;
   const [startDrawing, setStartDrawing] = useState(false);
-  const foldersBackRef = useRef<(() => boolean) | null>(null);
   const isKeyboardOpen = useKeyboardOpen();
   const [isNoteMenuOpen, setIsNoteMenuOpen] = useState(false);
   const isNoteMenuOpenRef = useRef(isNoteMenuOpen);
@@ -177,102 +172,117 @@ export const Layout: React.FC = () => {
     return () => clearTimeout(timer);
   }, [importedSharedToast, dismissImportedSharedToast]);
 
-  // Android Hardware Back Button navigation
+  /** One step back on a phone. Returns false at the first screen, where there's nothing to go back to. */
+  const goBack = (): boolean => {
+    if (handleBack()) return true;
+
+    // -2. Close the note menu if open
+    if (isNoteMenuOpenRef.current) {
+      setIsNoteMenuOpen(false);
+      return true;
+    }
+
+    // -1. If viewing shared preview note, dismiss preview cleanly
+    if (sharedPreviewNoteRef.current) {
+      dismissSharedPreview();
+      return true;
+    }
+
+    // 0. Exit multi-selection mode if active
+    if (isSelectionModeRef.current) {
+      exitSelectionMode();
+      return true;
+    }
+
+    // 1. Close updater modal if open
+    if (isUpdaterModalOpenRef.current) {
+      updater.closeModal();
+      return true;
+    }
+
+    // 1b. Step back through settings
+    if (settingsViewRef.current) {
+      stepBackInSettings();
+      return true;
+    }
+
+    // 2. Close auth modal if open
+    if (isAuthModalOpenRef.current) {
+      closeAuthModal();
+      return true;
+    }
+
+    // 3. Close the + menu if open
+    if (isCreateMenuOpenRef.current) {
+      setIsCreateMenuOpen(false);
+      return true;
+    }
+
+    // 4. If inside a note on mobile, navigate back to notes list and clear active note
+    if (mobileViewRef.current === 'editor') {
+      setMobileView('list');
+      setActiveNoteIdRef.current(null);
+      return true;
+    }
+
+    // 4b. From Folders go to Notes, from Settings to the list that was open
+    if (mobilePageRef.current !== 'list') {
+      if (mobilePageRef.current === 'folders' && !SECTION_IDS.includes(selectedFolderIdRef.current)) setSelectedFolderId('default');
+      setMobilePage('list');
+      return true;
+    }
+
+    // 5. If search query is active, clear it
+    if (searchQueryRef.current && searchQueryRef.current.trim().length > 0) {
+      setSearchQuery('');
+      return true;
+    }
+
+    // 6. Folders and Recently Deleted open from Folders; other sections go back to Notes
+    if (!SECTION_IDS.includes(selectedFolderIdRef.current)) {
+      setMobilePage('folders');
+      return true;
+    }
+    if (selectedFolderIdRef.current !== 'default') {
+      setSelectedFolderId('default');
+      return true;
+    }
+
+    return false;
+  };
+  const goBackRef = useRef(goBack);
+  goBackRef.current = goBack;
+
+  // Android's Back button leaves the app from the first screen
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-
-    let listenerHandle: any = null;
-
-    const setupListener = async () => {
-      listenerHandle = await CapApp.addListener('backButton', () => {
-        if (handleBack()) return;
-
-        // -2. Close the note menu if open
-        if (isNoteMenuOpenRef.current) {
-          setIsNoteMenuOpen(false);
-          return;
-        }
-
-        // -1. If viewing shared preview note, dismiss preview cleanly
-        if (sharedPreviewNoteRef.current) {
-          dismissSharedPreview();
-          return;
-        }
-
-        // 0. Exit multi-selection mode if active
-        if (isSelectionModeRef.current) {
-          exitSelectionMode();
-          return;
-        }
-
-        // 1. Close updater modal if open
-        if (isUpdaterModalOpenRef.current) {
-          updater.closeModal();
-          return;
-        }
-
-        // 1b. Step back through settings
-        if (settingsViewRef.current) {
-          stepBackInSettings();
-          return;
-        }
-
-        // 2. Close auth modal if open
-        if (isAuthModalOpenRef.current) {
-          closeAuthModal();
-          return;
-        }
-
-        // 3. Close the + menu if open
-        if (isCreateMenuOpenRef.current) {
-          setIsCreateMenuOpen(false);
-          return;
-        }
-
-        // 4. If inside a note on mobile, navigate back to notes list and clear active note
-        if (mobileViewRef.current === 'editor') {
-          setMobileView('list');
-          setActiveNoteIdRef.current(null);
-          return;
-        }
-
-        // 4b. From Folders go to Notes, from Settings to the list that was open
-        if (mobilePageRef.current !== 'list') {
-          if (mobilePageRef.current === 'folders' && foldersBackRef.current?.()) return;
-          if (mobilePageRef.current === 'folders' && !SECTION_IDS.includes(selectedFolderIdRef.current)) setSelectedFolderId('default');
-          setMobilePage('list');
-          return;
-        }
-
-        // 5. If search query is active, clear it
-        if (searchQueryRef.current && searchQueryRef.current.trim().length > 0) {
-          setSearchQuery('');
-          return;
-        }
-
-        // 6. Folders and Recently Deleted open from Folders; other sections go back to Notes
-        if (!SECTION_IDS.includes(selectedFolderIdRef.current)) {
-          setMobilePage('folders');
-          return;
-        }
-        if (selectedFolderIdRef.current !== 'default') {
-          setSelectedFolderId('default');
-          return;
-        }
-
-        // 7. If at root notes page with no modals open, exit app
-        CapApp.exitApp();
-      });
-    };
-
-    setupListener();
-
+    const listener = CapApp.addListener('backButton', () => {
+      if (!goBackRef.current()) CapApp.exitApp();
+    });
     return () => {
-      if (listenerHandle?.remove) {
-        listenerHandle.remove();
-      }
+      listener.then((l) => l.remove());
     };
-  }, [updater, closeAuthModal, setMobileView, setSearchQuery, setSelectedFolderId]);
+  }, []);
+
+  // On the website the browser's Back does the same. Counts the steps goBack can take from here.
+  const openCount = useOpenCount();
+  const isFolderOpen = !SECTION_IDS.includes(selectedFolderId);
+  const stepsBack =
+    openCount +
+    [
+      isNoteMenuOpen,
+      isSelectionMode,
+      updater.isModalOpen,
+      settingsView !== null,
+      isAuthModalOpen,
+      isCreateMenuOpen,
+      mobileView === 'editor',
+      mobilePage !== 'list',
+      searchQuery.trim().length > 0,
+    ].filter(Boolean).length +
+    // A folder opens from the Folders page, which opens from Notes
+    (mobilePage === 'folders' || selectedFolderId === 'default' ? 0 : isFolderOpen ? 2 : 1);
+  useBrowserBack(isWebsite && !isDesktop ? stepsBack : 0, goBack);
 
   // Global Keyboard Shortcuts (Cmd/Ctrl + N for new note, Esc to close/deselect note)
   useEffect(() => {
@@ -358,8 +368,6 @@ export const Layout: React.FC = () => {
       updater.openModal();
     },
   };
-
-  const isFolderOpen = !SECTION_IDS.includes(selectedFolderId);
 
   const activeTab: MobileTab | null =
     mobilePage === 'settings'
@@ -497,7 +505,6 @@ export const Layout: React.FC = () => {
                   <MobileFolders
                     onOpenSettings={() => setMobilePage('settings')}
                     hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
-                    backRef={foldersBackRef}
                     onOpenFolder={(id) => {
                       setSelectedFolderId(id);
                       setMobilePage('list');

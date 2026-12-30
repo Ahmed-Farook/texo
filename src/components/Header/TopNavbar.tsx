@@ -121,7 +121,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   const noteToExport = activeNote;
   // Inside a note on a phone, every action lives in the NoteMenu instead of a row of icons
   const inMobileNote = mobileView === 'editor';
-  const hideInMobileNote = inMobileNote ? 'max-md:hidden' : '';
+  const hideInMobileNote = inMobileNote ? 'phone:hidden' : '';
 
   const isStillLocked = Boolean(activeNote?.isLocked && !unlockedNoteIds.has(activeNote.id));
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -140,7 +140,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   };
 
   return (
-    <header className={`${inMobileNote ? '' : 'max-md:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
+    <header className={`${inMobileNote ? '' : 'phone:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
       {/* Left controls: Traffic light clearance on Mac + navigation */}
       <div className="flex items-center gap-1.5 [app-region:no-drag]">
         {/* Dedicated clearance spacer strictly for macOS window traffic lights */}

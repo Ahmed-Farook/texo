@@ -1,10 +1,9 @@
-import { Capacitor } from '@capacitor/core';
+import { isWebsite } from './device';
 
 const HOUR = 60 * 60 * 1000;
 
 /** Lets the website open without a connection (src/sw/sw.js). The apps have all their files with them already. */
 export function startOfflineSupport(): void {
-  const isWebsite = window.location.protocol.startsWith('http') && !Capacitor.isNativePlatform() && !window.electronAPI;
   if (!import.meta.env.PROD || !isWebsite || !('serviceWorker' in navigator)) return;
   window.addEventListener('load', async () => {
     try {
