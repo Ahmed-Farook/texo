@@ -52,7 +52,6 @@ export const Layout: React.FC = () => {
     activeNote,
     unlockedNoteIds,
   } = useNotes();
-  // Both layouts are always in the page, but only one board may be open at a time
   const isDesktop = useIsDesktop();
   // A locked board shows the note's own lock screen first
   const board =
@@ -108,7 +107,8 @@ export const Layout: React.FC = () => {
     e.preventDefault();
     isResizingRef.current = true;
     startXRef.current = e.clientX;
-    startWidthRef.current = notesListWidth;
+    // The list can be narrower than its saved width when the editor needs the space.
+    startWidthRef.current = e.currentTarget.previousElementSibling?.getBoundingClientRect().width ?? notesListWidth;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
 
@@ -458,99 +458,86 @@ export const Layout: React.FC = () => {
 
       {/* Main Container */}
       <div className="flex flex-1 overflow-hidden relative">
-        {/* Desktop 3-Pane Layout */}
-        <div className="hidden md:flex flex-1 overflow-hidden">
-          {/* Pane 1: Folders / Tags Sidebar */}
-          {isSidebarOpen && (
-            <FolderList
+        {isDesktop && (
+          <>
+            {/* Pane 1: Folders / Tags Sidebar */}
+            {isSidebarOpen && (
+              <FolderList
+                onCheckUpdates={updater.openModal}
+                hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+              />
+            )}
+
+            {/* Pane 2: Notes List & Search */}
+            <NotesList
+              width={notesListWidth}
               onCheckUpdates={updater.openModal}
               hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+              updateInfo={updater.updateInfo}
             />
-          )}
 
-          {/* Pane 2: Notes List & Search */}
-          <NotesList
-            width={notesListWidth}
-            onCheckUpdates={updater.openModal}
-            hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
-            updateInfo={updater.updateInfo}
-          />
+            {/* Draggable Divider Splitter Bar with Col-Resize Cursor */}
+            <div
+              onMouseDown={handleResizeStart}
+              className="shrink-0 w-1.5 hover:w-2 -ml-1 hover:-ml-1.5 z-20 cursor-col-resize select-none transition-all flex items-center justify-center group hover:bg-apple-yellow/40 dark:hover:bg-[#7EAAD0]/40"
+              title="Drag to resize notes list"
+            >
+              <div className="w-0.5 h-8 rounded-full bg-black/10 dark:bg-white/10 group-hover:bg-apple-yellow dark:group-hover:bg-[#7EAAD0] transition-colors" />
+            </div>
+          </>
+        )}
 
-          {/* Draggable Divider Splitter Bar with Col-Resize Cursor */}
-          <div
-            onMouseDown={handleResizeStart}
-            className="w-1.5 hover:w-2 -ml-1 hover:-ml-1.5 z-20 cursor-col-resize select-none transition-all flex items-center justify-center group hover:bg-apple-yellow/40 dark:hover:bg-[#7EAAD0]/40"
-            title="Drag to resize notes list"
-          >
-            <div className="w-0.5 h-8 rounded-full bg-black/10 dark:bg-white/10 group-hover:bg-apple-yellow dark:group-hover:bg-[#7EAAD0] transition-colors" />
-          </div>
-
-          {/* Pane 3: Rich Text Editor */}
-          {(isDesktop && boardPane) || (
-          <Editor
-            showToolbar={showFormatToolbar}
-            onRegisterToggleChecklist={(fn) => {
-              checklistActionRef.current = fn;
-            }}
-          />
-          )}
-        </div>
-
-        {/* Mobile / Android Responsive Layout */}
-        <div className="flex md:hidden flex-1 overflow-hidden relative">
-          {mobileView === 'list' ? (
-            <div className="w-full h-full flex flex-col relative">
-              <div className="flex-1 min-h-0">
-                {mobilePage === 'folders' ? (
-                  <MobileFolders
-                    onOpenSettings={() => setMobilePage('settings')}
-                    hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
-                    onOpenFolder={(id) => {
-                      setSelectedFolderId(id);
-                      setMobilePage('list');
-                    }}
-                  />
-                ) : mobilePage === 'settings' ? (
-                  <SettingsModal isPage isOpen onClose={() => setMobilePage('list')} {...settingsProps} />
-                ) : (
-                  <NotesList
-                    isMobile
-                    onOpenSettings={() => setMobilePage('settings')}
-                    onBackToFolders={() => setMobilePage('folders')}
-                    onCheckUpdates={updater.openModal}
-                    hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
-                    updateInfo={updater.updateInfo}
-                  />
-                )}
-              </div>
-              {/* Selecting notes swaps the bar for its own actions; the keyboard needs the room */}
-              {!isSelectionMode && !isKeyboardOpen && (
-                <MobileNav
-                  active={activeTab}
-                  isMenuOpen={isCreateMenuOpen}
-                  onMenuOpenChange={setIsCreateMenuOpen}
-                  onSelect={handleSelectTab}
-                  onCreate={() => createFromBar(
-                      activeTab === 'checklists' ? 'checklist' : activeTab === 'whiteboards' ? 'whiteboard' : 'note'
-                    )}
-                  onCreateKind={createFromBar}
+        {/* Keep selection, undo history and drawing mode when zoom crosses the phone breakpoint. */}
+        {isDesktop || mobileView === 'editor' ? (
+          boardPane ?? (
+            <Editor
+              startDrawing={startDrawing}
+              showToolbar={showFormatToolbar}
+              onRegisterToggleChecklist={(fn) => {
+                checklistActionRef.current = fn;
+              }}
+            />
+          )
+        ) : (
+          <div className="w-full h-full flex flex-col relative">
+            <div className="flex-1 min-h-0">
+              {mobilePage === 'folders' ? (
+                <MobileFolders
+                  onOpenSettings={() => setMobilePage('settings')}
+                  hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+                  onOpenFolder={(id) => {
+                    setSelectedFolderId(id);
+                    setMobilePage('list');
+                  }}
+                />
+              ) : mobilePage === 'settings' ? (
+                <SettingsModal isPage isOpen onClose={() => setMobilePage('list')} {...settingsProps} />
+              ) : (
+                <NotesList
+                  isMobile
+                  onOpenSettings={() => setMobilePage('settings')}
+                  onBackToFolders={() => setMobilePage('folders')}
+                  onCheckUpdates={updater.openModal}
+                  hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
+                  updateInfo={updater.updateInfo}
                 />
               )}
             </div>
-          ) : (
-            <div className="w-full h-full flex flex-col">
-              {(!isDesktop && boardPane) || (
-              <Editor
-                startDrawing={startDrawing}
-                showToolbar={showFormatToolbar}
-                onRegisterToggleChecklist={(fn) => {
-                  checklistActionRef.current = fn;
-                }}
+            {/* Selecting notes swaps the bar for its own actions; the keyboard needs the room */}
+            {!isSelectionMode && !isKeyboardOpen && (
+              <MobileNav
+                active={activeTab}
+                isMenuOpen={isCreateMenuOpen}
+                onMenuOpenChange={setIsCreateMenuOpen}
+                onSelect={handleSelectTab}
+                onCreate={() => createFromBar(
+                    activeTab === 'checklists' ? 'checklist' : activeTab === 'whiteboards' ? 'whiteboard' : 'note'
+                  )}
+                onCreateKind={createFromBar}
               />
-              )}
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Settings */}

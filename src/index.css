@@ -64,6 +64,29 @@
   }
 }
 
+/* Compact the labels based on the editor pane, independently of the window width. */
+.editor-toolbar {
+  container-type: inline-size;
+}
+
+@container (max-width: 540px) {
+  .editor-toolbar .toolbar-label {
+    display: none;
+  }
+}
+
+@container (max-width: 820px) {
+  .editor-toolbar[data-mode="type"] [data-tool] .toolbar-label {
+    display: none;
+  }
+}
+
+.editor-toolbar button:focus-visible,
+.toolbar-popover button:focus-visible {
+  outline: 2px solid currentColor !important;
+  outline-offset: -2px !important;
+}
+
 /* TipTap Editor Styles */
 .tiptap,
 .ProseMirror,
