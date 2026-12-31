@@ -37,7 +37,7 @@ const solid = (children: React.ReactNode): NavIcon => ({ size }) => (
     {children}
   </svg>
 );
-const cutout = 'fill-none stroke-[#F7F2EA] dark:stroke-[#131B24]';
+const cutout = 'fill-none stroke-kyoto-card dark:stroke-kyoto-cardDark';
 
 const solidIcons: Record<MobileTab, NavIcon> = {
   notes: solid(
@@ -105,8 +105,8 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           onSelect(id);
         }}
         aria-current={isActive ? 'page' : undefined}
-        className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-          isActive ? 'text-apple-yellow dark:text-[#A8CEF0]' : 'text-[#5A6E82] dark:text-[#8AA0B4]'
+        className={`flex-auto h-[60px] px-0.5 flex flex-col items-center justify-center gap-0.5 transition-colors ${
+          isActive ? 'text-apple-yellow dark:text-[#A8CEF0]' : 'text-kyoto-muted dark:text-kyoto-mutedDark'
         }`}
       >
         <span className="h-7 flex items-center justify-center">
@@ -128,7 +128,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
           <div
             role="menu"
             aria-label="Create"
-            className="absolute z-40 bottom-[76px] left-1/2 -translate-x-1/2 w-52 rounded-2xl overflow-hidden border border-[#DFD3C0] dark:border-[#263747] bg-[#FAF6EF] dark:bg-[#1C2733] shadow-xl divide-y divide-[#DFD3C0]/60 dark:divide-[#263747]"
+            className="absolute z-40 bottom-[84px] right-3.5 w-52 rounded-[22px] overflow-hidden bg-kyoto-card dark:bg-kyoto-cardDark shadow-xl divide-y divide-kyoto-line dark:divide-kyoto-lineDark"
           >
             {menuItems.map(({ kind, label, Icon }) => (
               <button
@@ -139,7 +139,7 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   onMenuOpenChange(false);
                   onCreateKind(kind);
                 }}
-                className="w-full h-[52px] px-4 flex items-center gap-3 text-[15px] font-medium text-[#1C2B36] dark:text-[#E8EEF3] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
+                className="w-full h-[52px] px-4 flex items-center gap-3 text-[15px] font-medium text-kyoto-ink dark:text-kyoto-inkDark active:bg-kyoto-page dark:active:bg-kyoto-lineDark"
               >
                 <Icon size={19} className="text-apple-yellow dark:text-[#7EAAD0]" />
                 {label}
@@ -149,39 +149,44 @@ export const MobileNav: React.FC<MobileNavProps> = ({
         </>
       )}
 
+      {/* The list fades out behind the bar instead of being cut off by it */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-x-0 bottom-0 z-20 h-28 pointer-events-none bg-gradient-to-t from-kyoto-page dark:from-kyoto-pageDark from-30% to-transparent"
+      />
       <nav
         aria-label="Main"
-        className="relative z-40 h-16 shrink-0 grid grid-cols-5 items-center px-1 border-t border-apple-border dark:border-apple-borderDark bg-[#F7F2EA] dark:bg-[#131B24] select-none"
+        className="absolute z-40 bottom-3 inset-x-3.5 mx-auto max-w-[480px] flex items-center gap-2.5 select-none"
       >
-        {tab('notes', 'Notes', FileText)}
-        {tab('checklists', 'Checklists', ListTodo)}
-        <div className="flex justify-center">
-          <button
-            type="button"
-            aria-label={isMenuOpen ? 'Close menu' : active === 'checklists' ? 'New checklist' : active === 'whiteboards' ? 'New whiteboard' : 'New note'}
-            aria-haspopup="menu"
-            aria-expanded={isMenuOpen}
-            onPointerDown={startHold}
-            onPointerUp={cancelHold}
-            onPointerLeave={cancelHold}
-            onPointerCancel={cancelHold}
-            onContextMenu={(e) => e.preventDefault()}
-            onClick={() => {
-              cancelHold();
-              if (wasHeldRef.current) {
-                wasHeldRef.current = false;
-                return;
-              }
-              if (isMenuOpen) onMenuOpenChange(false);
-              else onCreate();
-            }}
-            className="w-[52px] h-[52px] rounded-full bg-apple-yellow dark:bg-[#345A7D] text-white shadow-md flex items-center justify-center active:scale-95 transition-transform [-webkit-touch-callout:none]"
-          >
-            <Plus size={26} className={`transition-transform duration-150 ${isMenuOpen ? 'rotate-45' : ''}`} />
-          </button>
+        <div className="flex-1 min-w-0 flex px-1.5 rounded-full bg-kyoto-card/95 dark:bg-kyoto-cardDark/95 shadow-[0_8px_24px_rgba(60,45,20,0.16)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)]">
+          {tab('notes', 'Notes', FileText)}
+          {tab('checklists', 'Checklists', ListTodo)}
+          {tab('whiteboards', 'Whiteboards', Shapes)}
+          {tab('folders', 'Folders', Folder)}
         </div>
-        {tab('whiteboards', 'Whiteboards', Shapes)}
-        {tab('folders', 'Folders', Folder)}
+        <button
+          type="button"
+          aria-label={isMenuOpen ? 'Close menu' : active === 'checklists' ? 'New checklist' : active === 'whiteboards' ? 'New whiteboard' : 'New note'}
+          aria-haspopup="menu"
+          aria-expanded={isMenuOpen}
+          onPointerDown={startHold}
+          onPointerUp={cancelHold}
+          onPointerLeave={cancelHold}
+          onPointerCancel={cancelHold}
+          onContextMenu={(e) => e.preventDefault()}
+          onClick={() => {
+            cancelHold();
+            if (wasHeldRef.current) {
+              wasHeldRef.current = false;
+              return;
+            }
+            if (isMenuOpen) onMenuOpenChange(false);
+            else onCreate();
+          }}
+          className="w-[60px] h-[60px] shrink-0 rounded-full bg-apple-yellow dark:bg-[#A8CEF0] text-white dark:text-kyoto-pageDark shadow-[0_8px_24px_rgba(60,45,20,0.2)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.45)] flex items-center justify-center active:scale-95 transition-transform [-webkit-touch-callout:none]"
+        >
+          <Plus size={26} className={`transition-transform duration-150 ${isMenuOpen ? 'rotate-45' : ''}`} />
+        </button>
       </nav>
     </>
   );

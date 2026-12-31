@@ -85,6 +85,7 @@ await run('links', async () => {
   // A named link
   const line = await editor(p).locator('p').last().boundingBox();
   await p.mouse.click(line.x + line.width - 5, line.y + line.height - 6);
+  await p.waitForTimeout(150); // the editor notices a click a moment later
   await p.keyboard.press('End');
   await p.keyboard.press('Enter');
   await visible(p, '[title="Add Link"]').first().click();

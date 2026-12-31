@@ -192,3 +192,19 @@ export function mergeChecklists(
   const title = newer.title !== base.title ? newer.title : older.title;
   return { title, tasks };
 }
+
+/** Ticks or unticks one task, in the order the checklist editor keeps: open tasks, then the latest done. */
+export function toggleChecklistTask(html: string, taskId: string): { content: string; plainTextPreview: string } | null {
+  const { title, tasks } = parseChecklist(html);
+  const task = tasks.find((t) => t.id === taskId);
+  if (!task) return null;
+  const others = tasks.filter((t) => t !== task);
+  const open = others.filter((t) => !t.checked);
+  const done = others.filter((t) => t.checked);
+  if (task.checked) open.push({ ...task, checked: false });
+  else done.unshift({ ...task, checked: true });
+  return {
+    content: serializeChecklist(title, [...open, ...done]),
+    plainTextPreview: `${done.length}/${tasks.length} completed`,
+  };
+}

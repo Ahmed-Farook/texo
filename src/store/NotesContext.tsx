@@ -26,7 +26,7 @@ import {
   isUneditedDraftNote,
 } from '../utils/storage';
 import { triggerHaptic } from '../utils/haptics';
-import { isDesktopWidth } from '../utils/screen';
+import { isDesktopWidth, useIsDesktop } from '../utils/screen';
 import { useAuth } from './AuthContext';
 import { supabase } from '../lib/supabase';
 import {
@@ -815,6 +815,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     };
   }, [user]);
 
+  const isDesktop = useIsDesktop();
   // Apply dark/light mode across DOM, mobile browser chrome (<meta theme-color>), Capacitor status bar, and Android widgets
   useEffect(() => {
     if (theme === 'dark') {
@@ -825,19 +826,22 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     document.documentElement.style.colorScheme = theme;
     localStorage.setItem('apple_notes_theme', theme);
 
+    // The same color as the top of the page
+    const barColor = isDesktop ? (theme === 'dark' ? '#151E28' : '#F2ECE0') : theme === 'dark' ? '#101720' : '#EFE7D8';
+
     // Update mobile browser top chrome color
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.content = theme === 'dark' ? '#151E28' : '#F2ECE0';
+      metaTheme.content = barColor;
     }
 
     // Update native mobile status bar (clock, notification icons, battery) & widget palette
     if (Capacitor.isNativePlatform()) {
       StatusBar.setStyle({ style: theme === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
-      StatusBar.setBackgroundColor({ color: theme === 'dark' ? '#151E28' : '#F2ECE0' }).catch(() => {});
+      StatusBar.setBackgroundColor({ color: barColor }).catch(() => {});
     }
     syncThemeToAndroid(theme);
-  }, [theme]);
+  }, [theme, isDesktop]);
 
   // Auto-purge notes in Recently Deleted older than 7 days
   useEffect(() => {

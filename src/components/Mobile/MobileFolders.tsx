@@ -5,22 +5,21 @@ import { useCloseOnBack } from '../../utils/backButton';
 import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
-import { MobilePageHeader, mobileHeaderButtonClass, SettingsButton } from './MobilePageHeader';
+import { useAuth } from '../../store/AuthContext';
+import { MobilePageHeader, mobileHeaderButtonClass, SearchButton, SectionHeading, SettingsButton } from './MobilePageHeader';
+import { cardClass } from './MobileNoteCard';
 
 interface MobileFoldersProps {
   onOpenFolder: (folderId: string) => void;
   onOpenSettings: () => void;
+  onOpenSearch: () => void;
   hasUpdate: boolean;
 }
 
 const HOLD_MS = 450;
-// Same card as Settings. Keep it see-through: with a solid background, Android's WebView (seen on 133)
-// draws the scrolling list twice and loses the page title.
-const cardClass =
-  'rounded-xl overflow-hidden border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
-const rowClass = 'w-full min-h-[52px] pl-3.5 flex items-center gap-3 text-sm text-left text-[#1C2B36] dark:text-[#E8EEF3]';
-const iconClass =
-  'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#CDDBE6] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0]';
+const rowClass =
+  'w-full min-h-[56px] pl-4 flex items-center gap-3 text-[15px] font-semibold text-left text-kyoto-ink dark:text-kyoto-inkDark';
+const tileClass = 'w-full h-[138px] p-4 rounded-[24px] text-left';
 
 const NameForm: React.FC<{
   initial: string;
@@ -37,11 +36,9 @@ const NameForm: React.FC<{
         triggerHaptic();
         onSubmit(name.trim());
       }}
-      className={`${rowClass} pr-1`}
+      className={`${cardClass} ${rowClass} col-span-2 pr-1`}
     >
-      <div className={iconClass}>
-        <Folder size={18} fill="currentColor" />
-      </div>
+      <Folder size={22} fill="currentColor" className="shrink-0 text-apple-yellow dark:text-[#A8CEF0]" />
       <input
         type="text"
         autoFocus
@@ -49,7 +46,7 @@ const NameForm: React.FC<{
         placeholder="Folder name"
         value={name}
         onChange={(e) => setName(e.target.value)}
-        className="flex-1 min-w-0 h-10 text-base bg-transparent placeholder-[#5A6E82]/70 dark:placeholder-[#8AA0B4]/60"
+        className="flex-1 min-w-0 h-11 text-base font-normal bg-transparent placeholder-kyoto-muted dark:placeholder-kyoto-mutedDark"
       />
       <button
         type="submit"
@@ -71,7 +68,8 @@ const NameForm: React.FC<{
   );
 };
 
-export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOpenSettings, hasUpdate }) => {
+export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOpenSettings, onOpenSearch, hasUpdate }) => {
+  const { user, syncStatus } = useAuth();
   const { notes, folders, createFolder, renameFolder, deleteFolder, deleteFolders } = useNotes();
   const [isAdding, setIsAdding] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -135,43 +133,51 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
   const allSelected = customFolders.length > 0 && selectedIds.length === customFolders.length;
 
   return (
-    <section className="w-full h-full flex flex-col bg-[#F6EFE4] dark:bg-[#16202A] select-none relative">
-      <MobilePageHeader title={isSelecting ? `${selectedIds.length} selected` : 'Folders'}>
-        {isSelecting ? (
-          <>
-            <button
-              type="button"
-              onClick={() => setSelectedIds(allSelected ? [] : customFolders.map((f) => f.id))}
-              className={mobileHeaderButtonClass}
-            >
-              {allSelected ? 'Clear' : 'All'}
-            </button>
-            <button type="button" onClick={stopSelecting} className={mobileHeaderButtonClass}>
-              Done
-            </button>
-          </>
-        ) : (
-          customFolders.length > 1 && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic();
-                setIsAdding(false);
-                setEditingId(null);
-                setIsSelecting(true);
-              }}
-              className={mobileHeaderButtonClass}
-            >
-              Select
-            </button>
-          )
-        )}
-        {!isSelecting && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
-      </MobilePageHeader>
+    <section className="w-full h-full flex flex-col bg-kyoto-page dark:bg-kyoto-pageDark select-none relative">
+      {isSelecting && (
+        <div className="min-h-[60px] px-1.5 pt-1 flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setSelectedIds(allSelected ? [] : customFolders.map((f) => f.id))}
+            className={mobileHeaderButtonClass}
+          >
+            {allSelected ? 'Clear' : 'All'}
+          </button>
+          <h1 className="text-base font-semibold text-kyoto-ink dark:text-kyoto-inkDark">{selectedIds.length} selected</h1>
+          <button type="button" onClick={stopSelecting} className={mobileHeaderButtonClass}>
+            Done
+          </button>
+        </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto px-4 pt-1 pb-6 space-y-4">
-        <div className={cardClass}>
-          {customFolders.map((f) => {
+      <div className={`flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-3 space-y-[22px] ${isSelecting ? 'pb-6' : 'pb-28'}`}>
+        {!isSelecting && (
+          <MobilePageHeader
+            title="Folders"
+            subtitle={customFolders.length === 0 ? 'None yet' : `${customFolders.length} ${customFolders.length === 1 ? 'folder' : 'folders'}`}
+          >
+            <SearchButton onClick={onOpenSearch} />
+            <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} hasSyncProblem={Boolean(user) && syncStatus === 'error'} />
+          </MobilePageHeader>
+        )}
+
+        <div className="space-y-2.5">
+          {!isSelecting && customFolders.length > 1 && (
+            <SectionHeading
+              action={{
+                label: 'Select',
+                onClick: () => {
+                  setIsAdding(false);
+                  setEditingId(null);
+                  setIsSelecting(true);
+                },
+              }}
+            >
+              Your folders
+            </SectionHeading>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+          {customFolders.map((f, i) => {
             if (editingId === f.id) {
               return (
                 <NameForm
@@ -187,12 +193,14 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
               );
             }
             const isChecked = selectedIds.includes(f.id);
+            const isLifted = i === 0 && !isSelecting;
             return (
-              <div key={f.id} className="flex items-center">
+              <div key={f.id} className="relative min-w-0">
                 <button
                   type="button"
                   role={isSelecting ? 'checkbox' : undefined}
                   aria-checked={isSelecting ? isChecked : undefined}
+                  aria-label={`${f.name}, ${countIn(f.id)} ${countIn(f.id) === 1 ? 'note' : 'notes'}`}
                   onPointerDown={(e) => startHold(f, e)}
                   onPointerMove={(e) => {
                     if (Math.hypot(e.clientX - holdStartRef.current.x, e.clientY - holdStartRef.current.y) > 10) cancelHold();
@@ -212,25 +220,27 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
                       onOpenFolder(f.id);
                     }
                   }}
-                  className={`${rowClass} flex-1 min-w-0 ${isSelecting ? 'pr-3.5' : ''}`}
+                  className={`${tileClass} flex flex-col active:opacity-80 [-webkit-touch-callout:none] ${
+                    isLifted
+                      ? 'bg-kyoto-lift dark:bg-kyoto-liftDark text-white'
+                      : 'bg-kyoto-card dark:bg-kyoto-cardDark text-kyoto-ink dark:text-kyoto-inkDark'
+                  }`}
                 >
                   {isSelecting ? (
                     <span
-                      className={`w-6 h-6 mx-1 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                      className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${
                         isChecked
-                          ? 'bg-apple-yellow border-apple-yellow dark:bg-[#345A7D] dark:border-[#7EAAD0] text-white'
+                          ? 'bg-apple-yellow border-apple-yellow dark:bg-[#A8CEF0] dark:border-[#A8CEF0] text-white dark:text-kyoto-pageDark'
                           : 'border-[#B5A98F] dark:border-[#4B6075]'
                       }`}
                     >
                       {isChecked && <Check size={13} strokeWidth={3} />}
                     </span>
                   ) : (
-                    <span className={iconClass}>
-                      <Folder size={18} fill="currentColor" />
-                    </span>
+                    <Folder size={26} fill="currentColor" className={`shrink-0 ${isLifted ? '' : 'text-apple-yellow dark:text-[#A8CEF0]'}`} />
                   )}
-                  <span className="flex-1 truncate font-medium">{f.name}</span>
-                  <span className="text-sm text-[#5A6E82] dark:text-[#8AA0B4]">{countIn(f.id)}</span>
+                  <span className="mt-auto text-[27px] leading-8 font-light">{countIn(f.id)}</span>
+                  <span className="w-full truncate text-sm leading-[19px] font-semibold">{f.name}</span>
                 </button>
                 {!isSelecting && (
                   <button
@@ -240,7 +250,9 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
                       triggerHaptic();
                       setActionFolder(f);
                     }}
-                    className="w-12 h-[52px] flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] shrink-0"
+                    className={`absolute top-1.5 right-1.5 w-11 h-11 rounded-full flex items-center justify-center active:opacity-60 ${
+                      isLifted ? 'text-[#C3D2DF]' : 'text-kyoto-muted dark:text-kyoto-mutedDark'
+                    }`}
                   >
                     <MoreHorizontal size={19} />
                   </button>
@@ -267,32 +279,29 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
                   setEditingId(null);
                   setIsAdding(true);
                 }}
-                className={`${rowClass} pr-3.5 font-semibold !text-[#213A50] dark:!text-[#7EAAD0]`}
+                className={`${tileClass} flex flex-col items-center justify-center gap-2 text-sm font-semibold border-[1.5px] border-dashed border-[#A89A82] dark:border-[#4B6075] text-kyoto-ink dark:text-kyoto-inkDark active:opacity-70`}
               >
-                <span className={iconClass}>
-                  <FolderPlus size={18} />
-                </span>
+                <FolderPlus size={22} strokeWidth={1.8} />
                 New folder
               </button>
             ))}
+          </div>
         </div>
 
         {!isSelecting && (
           <div className={cardClass}>
             <button type="button" onClick={() => { triggerHaptic(); onOpenFolder('trash'); }} className={`${rowClass} pr-3.5`}>
-              <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-red-500/15 text-red-700 dark:text-red-400">
-                <Trash2 size={18} />
-              </span>
-              <span className="flex-1 font-medium">Recently Deleted</span>
-              <span className="text-sm text-[#5A6E82] dark:text-[#8AA0B4]">{trashCount}</span>
-              <ChevronRight size={17} className="text-[#8A9BA8] dark:text-[#6E8092]" />
+              <Trash2 size={20} strokeWidth={1.8} className="shrink-0" />
+              <span className="flex-1">Recently Deleted</span>
+              <span className="text-[13px] font-normal text-kyoto-muted dark:text-kyoto-mutedDark">{trashCount}</span>
+              <ChevronRight size={18} className="text-kyoto-muted dark:text-kyoto-mutedDark" />
             </button>
           </div>
         )}
       </div>
 
       {isSelecting && (
-        <div className="px-4 py-3 border-t border-apple-border dark:border-apple-borderDark shrink-0">
+        <div className="px-4 pt-2 pb-4 shrink-0">
           <button
             type="button"
             disabled={selectedIds.length === 0}
@@ -300,7 +309,7 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
               triggerHaptic();
               setDeleting({ ids: selectedIds });
             }}
-            className="w-full h-11 rounded-xl flex items-center justify-center gap-2 text-sm font-semibold text-red-700 dark:text-red-400 bg-red-500/10 disabled:opacity-40"
+            className="w-full h-[52px] rounded-full flex items-center justify-center gap-2 text-sm font-semibold text-red-700 dark:text-red-400 bg-kyoto-card dark:bg-kyoto-cardDark disabled:opacity-40"
           >
             <Trash2 size={16} />
             Delete {selectedIds.length === 1 ? 'folder' : 'folders'}
@@ -315,12 +324,12 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
             role="dialog"
             aria-modal="true"
             aria-label={`Options for ${actionFolder.name}`}
-            className={`relative w-full rounded-t-3xl bg-[#EFE7D8] dark:bg-[#131B24] p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3 ${
+            className={`relative w-full rounded-t-3xl bg-kyoto-page dark:bg-kyoto-pageDark p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] space-y-3 ${
               isSheetReady ? '' : 'pointer-events-none'
             }`}
           >
             <p className="px-1 text-base font-semibold truncate text-[#1C2B36] dark:text-[#E8EEF3]">{actionFolder.name}</p>
-            <div className={cardClass}>
+            <div className={`${cardClass} divide-y divide-kyoto-line dark:divide-kyoto-lineDark`}>
               <button
                 type="button"
                 onClick={() => {
@@ -350,7 +359,7 @@ export const MobileFolders: React.FC<MobileFoldersProps> = ({ onOpenFolder, onOp
             <button
               type="button"
               onClick={() => setActionFolder(null)}
-              className="w-full h-12 rounded-2xl bg-[#FAF6EF] dark:bg-[#1C2733] text-[15px] font-semibold text-[#3B4D5E] dark:text-[#CBD8E3]"
+              className="w-full h-12 rounded-full bg-kyoto-card dark:bg-kyoto-cardDark text-[15px] font-semibold text-kyoto-ink dark:text-kyoto-inkDark"
             >
               Cancel
             </button>

@@ -8,13 +8,15 @@ import {
   Lock,
   LockKeyholeOpen,
   Moon,
-  MoreVertical,
-  Share2,
+  MoreHorizontal,
+  Pin,
+  PinOff,
   Sun,
   Trash2,
 } from 'lucide-react';
 import { isWhiteboardNote } from '../../utils/whiteboard';
 import { Note } from '../../types/note';
+import { roundButtonClass } from '../Mobile/MobilePageHeader';
 import { triggerHaptic } from '../../utils/haptics';
 
 type ExportFormat = 'pdf' | 'markdown' | 'txt' | 'html';
@@ -37,7 +39,7 @@ interface NoteMenuProps {
   isDark: boolean;
   syncLabel: string;
   hasSyncProblem: boolean;
-  onShare: () => void;
+  onTogglePin: () => void;
   onExport: (format: ExportFormat) => void;
   onHistory: () => void;
   onLock: () => void;
@@ -61,7 +63,7 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
   isDark,
   syncLabel,
   hasSyncProblem,
-  onShare,
+  onTogglePin,
   onExport,
   onHistory,
   onLock,
@@ -99,10 +101,10 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
         aria-label={hasSyncProblem ? 'Note options, sync problem' : 'Note options'}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        className="relative w-10 h-10 -mr-1.5 flex items-center justify-center rounded-full text-neutral-600 dark:text-neutral-300 active:bg-black/5 dark:active:bg-white/5 transition-colors"
+        className={roundButtonClass}
       >
-        <MoreVertical size={20} />
-        {hasSyncProblem && <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-500" />}
+        <MoreHorizontal size={20} />
+        {hasSyncProblem && <span className="absolute top-0 right-0 w-3 h-3 rounded-full bg-red-500 ring-2 ring-kyoto-page dark:ring-kyoto-pageDark" />}
       </button>
 
       {isOpen && (
@@ -111,11 +113,11 @@ export const NoteMenu: React.FC<NoteMenuProps> = ({
           <div className="fixed inset-0 h-[100dvh] z-40" onClick={() => onOpenChange(false)} />
           <div
             role="menu"
-            className="absolute right-0 top-full mt-1 w-56 max-h-[80dvh] overflow-y-auto py-1.5 z-50 rounded-xl bg-[#FAF6EF] dark:bg-[#1C2733] border border-apple-border dark:border-apple-borderDark shadow-xl text-[#1C2B36] dark:text-[#E8EEF3] animate-in fade-in zoom-in-95 duration-100"
+            className="absolute right-0 top-full mt-2 w-60 max-h-[80dvh] overflow-y-auto py-2 z-50 rounded-[22px] bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark shadow-xl text-kyoto-ink dark:text-kyoto-inkDark animate-in fade-in zoom-in-95 duration-100"
           >
             {canEdit && (
-              <button type="button" role="menuitem" onClick={run(onShare)} className={itemClass}>
-                <Share2 size={17} /> Share
+              <button type="button" role="menuitem" onClick={run(onTogglePin)} className={itemClass}>
+                {note.isPinned ? <PinOff size={17} /> : <Pin size={17} />} {note.isPinned ? 'Unpin' : 'Pin'}
               </button>
             )}
 

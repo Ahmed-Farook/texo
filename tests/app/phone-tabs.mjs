@@ -6,7 +6,7 @@ await run('tabs',async()=>{const p=await device(true);await p.goto(O);await p.wa
  await tab(p,'Folders');await p.waitForTimeout(300);await p.screenshot({path:shots+'tab-folders.png'});await p.getByRole('button',{name:/^Work/}).locator('visible=true').first().click();await p.waitForTimeout(300);
  ok(await p.getByRole('heading',{name:/^Work/}).isVisible(),'folder has its own title');ok(await N.locator('[aria-current=page]').innerText()==='Folders','Folders tab stays selected');
  await mk('Work note');ok(await vis('Work note')===1&&await vis('Loose note')===0,'+ in a folder adds to it');await p.screenshot({path:shots+'tab-work.png'});
- await p.getByRole('button',{name:'Back to folders'}).click();ok(await p.getByRole('heading',{name:'Folders'}).isVisible(),'back goes to Folders');
+ await p.getByRole('button',{name:'Back to folders'}).click();ok(await p.getByRole('heading',{name:'Folders',exact:true}).isVisible(),'back goes to Folders');
  await N.getByRole('button',{name:'New note'}).click();await p.waitForTimeout(400);await p.locator('.ProseMirror h1').locator('visible=true').first().click({clickCount:3});await p.keyboard.type('From folders page');await p.waitForTimeout(500);await p.locator('header button').first().click();await p.waitForTimeout(300);
  await tab(p,'Notes');await p.waitForTimeout(300);ok(await vis('Work note')===1&&await vis('Loose note')===1&&await vis('From folders page')===1,'Notes shows every note');await p.screenshot({path:shots+'tab-notes.png'});
  await tab(p,'Folders');await p.getByRole('button',{name:/^Work/}).locator('visible=true').first().click();await p.waitForTimeout(300);ok(await vis('From folders page')===0,'+ on the Folders page adds to Notes');

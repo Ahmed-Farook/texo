@@ -1,44 +1,112 @@
 import React from 'react';
-import { Settings } from 'lucide-react';
+import { ChevronLeft, Search, Settings } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 
 interface MobilePageHeaderProps {
   title: string;
+  /** The grey line under the title: something worth knowing about the page */
   subtitle?: string;
-  leading?: React.ReactNode;
+  /** Pages opened from another page: a way back, above the title */
+  onBack?: () => void;
+  backLabel?: string;
   children?: React.ReactNode;
 }
 
-/** The title row every phone screen starts with. Actions go on the right. */
-export const MobilePageHeader: React.FC<MobilePageHeaderProps> = ({ title, subtitle, leading, children }) => (
-  <div className="px-4 pt-3 pb-2 min-h-[60px] flex items-center justify-between gap-3 shrink-0">
-    <div className="flex items-center gap-1 min-w-0">
-      {leading}
-      <div className="min-w-0">
-        <h1 className="text-2xl leading-tight font-bold tracking-tight text-[#1C2B36] dark:text-[#E8EEF3] truncate">{title}</h1>
-        {subtitle && <p className="text-xs text-[#5A6E82] dark:text-[#8AA0B4]">{subtitle}</p>}
+export const roundButtonClass =
+  'relative w-11 h-11 shrink-0 rounded-full flex items-center justify-center bg-kyoto-card dark:bg-kyoto-cardDark text-kyoto-ink dark:text-kyoto-inkDark active:scale-95 transition-transform';
+
+/** The title every phone screen starts with. It scrolls with the page. */
+export const MobilePageHeader: React.FC<MobilePageHeaderProps> = ({ title, subtitle, onBack, backLabel = 'Back', children }) => {
+  const actions = children && <div className="flex items-center gap-2 shrink-0">{children}</div>;
+  return (
+    <div className="space-y-4">
+      {onBack && (
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic();
+              onBack();
+            }}
+            aria-label={backLabel}
+            className={roundButtonClass}
+          >
+            <ChevronLeft size={21} />
+          </button>
+          {actions}
+        </div>
+      )}
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 text-[31px] leading-[37px] tracking-[-0.02em]">
+          <h1 className="font-normal truncate text-kyoto-ink dark:text-kyoto-inkDark">{title}</h1>
+          {subtitle && <p className="font-light truncate text-kyoto-soft dark:text-kyoto-softDark">{subtitle}</p>}
+        </div>
+        {!onBack && actions}
       </div>
     </div>
-    <div className="flex items-center gap-1 shrink-0">{children}</div>
+  );
+};
+
+/** The small heading above a group of cards, with an optional action on the right */
+export const SectionHeading: React.FC<{ children: React.ReactNode; action?: { label: string; onClick: () => void } }> = ({
+  children,
+  action,
+}) => (
+  <div className="px-1 flex items-center justify-between gap-3">
+    <h2 className="text-sm leading-[18px] font-semibold text-kyoto-ink dark:text-kyoto-inkDark">{children}</h2>
+    {action && (
+      <button
+        type="button"
+        onClick={() => {
+          triggerHaptic();
+          action.onClick();
+        }}
+        className="-my-3.5 -mr-1 h-11 px-2 text-[13px] font-medium text-kyoto-muted dark:text-kyoto-mutedDark active:opacity-60"
+      >
+        {action.label}
+      </button>
+    )}
   </div>
 );
 
 export const mobileHeaderButtonClass =
-  'h-10 px-3 rounded-xl text-sm font-semibold text-apple-yellow dark:text-[#7EAAD0] active:bg-[#E5DCCB] dark:active:bg-[#223344] transition-colors';
+  'h-11 px-3 rounded-full text-sm font-semibold text-apple-yellow dark:text-[#A8CEF0] active:opacity-60 transition-opacity';
 
-export const SettingsButton: React.FC<{ onClick: () => void; hasUpdate?: boolean }> = ({ onClick, hasUpdate }) => (
+export const SearchButton: React.FC<{ onClick: () => void }> = ({ onClick }) => (
   <button
     type="button"
     onClick={() => {
       triggerHaptic();
       onClick();
     }}
-    aria-label={hasUpdate ? 'Settings, update available' : 'Settings'}
-    className="relative w-10 h-10 -mr-2 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
+    aria-label="Search"
+    className={roundButtonClass}
   >
-    <Settings size={21} />
-    {hasUpdate && (
-      <span className="absolute top-2 right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-[#F6EFE4] dark:ring-[#16202A]" />
+    <Search size={20} strokeWidth={1.8} />
+  </button>
+);
+
+export const SettingsButton: React.FC<{ onClick: () => void; hasUpdate?: boolean; hasSyncProblem?: boolean }> = ({
+  onClick,
+  hasUpdate,
+  hasSyncProblem,
+}) => (
+  <button
+    type="button"
+    onClick={() => {
+      triggerHaptic();
+      onClick();
+    }}
+    aria-label={`Settings${hasSyncProblem ? ', sync problem' : ''}${hasUpdate ? ', update available' : ''}`}
+    className={roundButtonClass}
+  >
+    <Settings size={20} strokeWidth={1.8} />
+    {(hasUpdate || hasSyncProblem) && (
+      <span
+        className={`absolute top-0 right-0 w-3 h-3 rounded-full ring-2 ring-kyoto-page dark:ring-kyoto-pageDark ${
+          hasSyncProblem ? 'bg-red-500' : 'bg-amber-500'
+        }`}
+      />
     )}
   </button>
 );

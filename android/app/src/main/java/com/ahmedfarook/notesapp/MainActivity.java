@@ -59,7 +59,7 @@ public class MainActivity extends BridgeActivity {
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 try {
-                    window.setNavigationBarColor(Color.parseColor(isDark ? "#131B24" : "#F7F2EA"));
+                    window.setNavigationBarColor(Color.parseColor(isDark ? "#101720" : "#EFE7D8"));
                 } catch (Exception ignored) {}
             }
         } catch (Exception ignored) {}

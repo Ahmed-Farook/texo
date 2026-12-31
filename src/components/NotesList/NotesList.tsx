@@ -3,9 +3,6 @@ import {
   Search,
   Check,
   X,
-  ChevronLeft,
-  Cloud,
-  CloudOff,
   FileText,
   Plus,
   Folder,
@@ -25,7 +22,8 @@ import { triggerHaptic } from '../../utils/haptics';
 import { getDateBucket, DateBucket } from '../../utils/dateUtils';
 import type { UpdateInfo } from '../../utils/updateChecker';
 import type { Note } from '../../types/note';
-import { MobilePageHeader, mobileHeaderButtonClass, SettingsButton } from '../Mobile/MobilePageHeader';
+import { mobileHeaderButtonClass } from '../Mobile/MobilePageHeader';
+import { MobileNotes } from '../Mobile/MobileNotes';
 import { noteKind } from '../../utils/lockedNote';
 
 interface NotesListProps {
@@ -33,12 +31,15 @@ interface NotesListProps {
   onCheckUpdates?: () => void;
   hasUpdate?: boolean;
   updateInfo?: UpdateInfo | null;
-  /** The phone layout: big title and search instead of the compact desktop header */
+  /** The phone layout: the same notes and actions on a page of its own look */
   isMobile?: boolean;
   /** Phone only: leaves a folder or Recently Deleted */
   onBackToFolders?: () => void;
   /** Phone only */
   onOpenSettings?: () => void;
+  /** Phone only */
+  isSearchOpen?: boolean;
+  onSearchOpenChange?: (open: boolean) => void;
 }
 
 /** "New Folder..." row that turns into an inline name field */
@@ -126,6 +127,8 @@ export const NotesList: React.FC<NotesListProps> = ({
   isMobile = false,
   onBackToFolders,
   onOpenSettings,
+  isSearchOpen = false,
+  onSearchOpenChange,
 }) => {
   const {
     notes,
@@ -155,9 +158,8 @@ export const NotesList: React.FC<NotesListProps> = ({
     exportSelectedNotes,
     unreadableCount,
     storageOk,
-    syncWithCloud,
   } = useNotes();
-  const { openAuthModal, user, syncStatus } = useAuth();
+  const { openAuthModal, user } = useAuth();
 
   const [showMovePicker, setShowMovePicker] = useState(false);
   const [showBulkExportMenu, setShowBulkExportMenu] = useState(false);
@@ -190,22 +192,51 @@ export const NotesList: React.FC<NotesListProps> = ({
 
   const isChecklists = selectedFolderId === 'checklists';
   const isWhiteboards = selectedFolderId === 'whiteboards';
-  const isTrash = selectedFolderId === 'trash';
   const isSearching = searchQuery.trim().length > 0;
   const itemName = isSearching ? 'result' : isChecklists ? 'checklist' : isWhiteboards ? 'whiteboard' : 'note';
-  // On phones a folder is a page of its own, opened from Folders
-  const openFolder = isMobile ? folders.find((f) => f.id === selectedFolderId && f.id !== 'default') : undefined;
 
   const allSelected = filteredNotes.length > 0 && selectedNoteIds.length === filteredNotes.length;
+
+  const noticeClass = isMobile ? 'px-4 py-3 border rounded-[18px] text-[13px] leading-snug' : 'px-3 py-2 border-b text-[11px]';
+  const notices = (
+    <>
+      {/* 7-day auto-purge notice in Recently Deleted */}
+      {selectedFolderId === 'trash' && (
+        <div className={isMobile ? 'px-1 text-[13px] leading-snug text-kyoto-muted dark:text-kyoto-mutedDark' : 'px-3 py-1.5 bg-[#EFE7D8]/70 dark:bg-[#131B24]/70 border-b border-apple-border/60 dark:border-apple-borderDark/60 text-[11px] text-[#6E7E8E] dark:text-[#8AA0B4] text-center shrink-0'}>
+          Notes in Recently Deleted are permanently deleted after 7 days.
+        </div>
+      )}
+
+      {/* The device is full: changes are kept in memory and saved once there's room */}
+      {!storageOk && (
+        <div role="alert" className={`bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-900/50 text-red-800 dark:text-red-200 shrink-0 ${noticeClass}`}>
+          <span className="font-semibold">Your latest changes aren't saved on this device yet.</span> This usually means
+          it's out of space. Free up some space and texō will save them automatically.{user ? ' They still sync to your account.' : ''}
+        </div>
+      )}
+
+      {/* Notes that need an earlier password: never let them look deleted */}
+      {unreadableCount > 0 && (
+        <button
+          type="button"
+          onClick={openAuthModal}
+          className={`w-full bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-200 text-left shrink-0 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors ${noticeClass}`}
+        >
+          {unreadableCount} {unreadableCount === 1 ? "note can't" : "notes can't"} be opened.{' '}
+          <span className="font-semibold underline">Use an earlier password</span>
+        </button>
+      )}
+    </>
+  );
 
   return (
     <section
       style={width ? { width: `${width}px` } : undefined}
-      className={`w-full ${width ? '' : 'md:w-72'} bg-[#F6EFE4] dark:bg-[#16202A] md:border-r border-apple-border dark:border-apple-borderDark h-full flex flex-col select-none shrink-0 relative animate-list-enter md:animate-none`}
+      className={`w-full ${width ? '' : 'md:w-72'} ${isMobile ? 'bg-kyoto-page dark:bg-kyoto-pageDark' : 'bg-[#F6EFE4] dark:bg-[#16202A]'} md:border-r border-apple-border dark:border-apple-borderDark h-full flex flex-col select-none shrink-0 relative animate-list-enter md:animate-none`}
     >
       {/* Top Header: Selection Header vs Normal Folder Selector Pill */}
       {isSelectionMode ? (
-        <div className={`flex items-center justify-between shrink-0 ${isMobile ? 'min-h-[60px] px-1 pt-1' : 'h-10 px-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md'}`}>
+        <div className={`flex items-center justify-between shrink-0 ${isMobile ? 'min-h-[60px] px-1.5 pt-1' : 'h-10 px-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md'}`}>
           <button
             onClick={() => {
               triggerHaptic();
@@ -228,66 +259,7 @@ export const NotesList: React.FC<NotesListProps> = ({
             Done
           </button>
         </div>
-      ) : isMobile ? (
-        <MobilePageHeader
-          title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : isWhiteboards ? 'Whiteboards' : openFolder?.name || 'Notes'}
-          subtitle={`${filteredNotes.length} ${itemName}${filteredNotes.length === 1 ? '' : 's'}`}
-          leading={
-            (isTrash || openFolder) && (
-              <button
-                type="button"
-                onClick={onBackToFolders}
-                aria-label="Back to folders"
-                className="w-10 h-10 -ml-3 flex items-center justify-center text-apple-yellow dark:text-[#7EAAD0]"
-              >
-                <ChevronLeft size={24} />
-              </button>
-            )
-          }
-        >
-          {filteredNotes.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic();
-                enterSelectionMode();
-              }}
-              className={mobileHeaderButtonClass}
-            >
-              Select
-            </button>
-          )}
-          {/* Left out in Recently Deleted so its title fits */}
-          {!isTrash && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic();
-                if (user) syncWithCloud(true, true);
-                openAuthModal();
-              }}
-              aria-label={user ? `Account and sync, ${syncStatus}` : 'Sign in to sync'}
-              className="relative w-10 h-10 rounded-xl flex items-center justify-center text-[#5A6E82] dark:text-[#8AA0B4] active:bg-[#E5DCCB] dark:active:bg-[#223344]"
-            >
-              {user ? <Cloud size={21} /> : <CloudOff size={21} />}
-              {user && (
-                <span
-                  className={`absolute top-2 right-1.5 w-2.5 h-2.5 rounded-full ring-2 ring-[#F6EFE4] dark:ring-[#16202A] ${
-                    syncStatus === 'syncing'
-                      ? 'bg-amber-500 animate-pulse'
-                      : syncStatus === 'error'
-                      ? 'bg-red-500'
-                      : syncStatus === 'offline'
-                      ? 'bg-neutral-400'
-                      : 'bg-emerald-500'
-                  }`}
-                />
-              )}
-            </button>
-          )}
-          {!isTrash && onOpenSettings && <SettingsButton onClick={onOpenSettings} hasUpdate={hasUpdate} />}
-        </MobilePageHeader>
-      ) : (
+      ) : isMobile ? null : (
         <div className="h-10 px-3.5 flex items-center justify-between border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/90 dark:bg-[#131B24]/90 backdrop-blur-md shrink-0">
           <span className="text-xs font-semibold text-[#3B4D5E] dark:text-[#95ACC0]">
             {filteredNotes.length} {itemName}{filteredNotes.length === 1 ? '' : 's'}
@@ -307,125 +279,95 @@ export const NotesList: React.FC<NotesListProps> = ({
       )}
 
       {/* Search Bar */}
-      <div className={isMobile ? 'px-4 pt-1 pb-3' : 'p-2.5 border-b border-apple-border dark:border-apple-borderDark'}>
-        <div className="relative flex items-center">
-          <Search size={isMobile ? 17 : 14} className={`absolute ${isMobile ? 'left-3' : 'left-2.5'} text-[#5A6E82] dark:text-[#8AA0B4] pointer-events-none`} />
-          <input
-            type="text"
-            placeholder="Search all notes..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className={`w-full ${isMobile ? 'h-11 pl-10 pr-11 text-base rounded-xl' : 'pl-8 pr-7 py-1 text-xs rounded-md'} bg-[#EFE7D8]/80 dark:bg-[#1C2733] border border-[#DFD3C0]/70 dark:border-[#223344] focus:border-[#213A50] dark:focus:border-[#4B708B] text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/75 dark:placeholder-[#8AA0B4]/70 outline-none focus:outline-none focus:ring-0 transition-colors duration-150`}
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
-              className={`absolute ${isMobile ? 'right-0 w-11 h-11 flex items-center justify-center' : 'right-2'} text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200`}
-            >
-              <X size={isMobile ? 17 : 12} />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 7-day auto-purge notice in Recently Deleted */}
-      {selectedFolderId === 'trash' && (
-        <div className="px-3 py-1.5 bg-[#EFE7D8]/70 dark:bg-[#131B24]/70 border-b border-apple-border/60 dark:border-apple-borderDark/60 text-[11px] text-[#6E7E8E] dark:text-[#8AA0B4] text-center shrink-0">
-          Notes in Recently Deleted are permanently deleted after 7 days.
-        </div>
-      )}
-
-      {/* The device is full: changes are kept in memory and saved once there's room */}
-      {!storageOk && (
-        <div role="alert" className="px-3 py-2 bg-red-50 dark:bg-red-950/30 border-b border-red-200 dark:border-red-900/50 text-[11px] text-red-800 dark:text-red-200 shrink-0">
-          <span className="font-semibold">Your latest changes aren't saved on this device yet.</span> This usually means
-          it's out of space. Free up some space and texō will save them automatically.{user ? ' They still sync to your account.' : ''}
-        </div>
-      )}
-
-      {/* Notes that need an earlier password: never let them look deleted */}
-      {unreadableCount > 0 && (
-        <button
-          type="button"
-          onClick={openAuthModal}
-          className="w-full px-3 py-2 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/50 text-[11px] text-amber-800 dark:text-amber-200 text-left shrink-0 hover:bg-amber-100 dark:hover:bg-amber-950/50 transition-colors"
-        >
-          {unreadableCount} {unreadableCount === 1 ? "note can't" : "notes can't"} be opened.{' '}
-          <span className="font-semibold underline">Use an earlier password</span>
-        </button>
-      )}
-
-      {/* Notes List / Gallery container */}
-      <div className={`flex-1 overflow-y-auto ${isMobile ? 'px-2 pt-2 pb-8' : 'p-2'}`}>
-        {filteredNotes.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center p-4">
-            {selectedFolderId === 'checklists' ? (
-              <ListTodo size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
-            ) : isWhiteboards ? (
-              <Shapes size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
-            ) : (
-              <FileText size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
-            )}
-            <p className="text-sm font-semibold text-[#1C2B36] dark:text-[#CBD8E3]">
-              {searchQuery
-                ? `No notes matching "${searchQuery}"`
-                : selectedFolderId === 'checklists'
-                ? 'No Checklists Yet'
-                : isWhiteboards
-                ? 'No Whiteboards Yet'
-                : unreadableCount > 0
-                ? 'Your notes are still locked'
-                : 'No Notes Yet'}
-            </p>
-            {!searchQuery && currentFolder?.id !== 'trash' && !isSelectionMode && (
+      {!isMobile && (
+        <div className="p-2.5 border-b border-apple-border dark:border-apple-borderDark">
+          <div className="relative flex items-center">
+            <Search size={14} className="absolute left-2.5 text-[#5A6E82] dark:text-[#8AA0B4] pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search all notes..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-7 py-1 text-xs rounded-md bg-[#EFE7D8]/80 dark:bg-[#1C2733] border border-[#DFD3C0]/70 dark:border-[#223344] focus:border-[#213A50] dark:focus:border-[#4B708B] text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/75 dark:placeholder-[#8AA0B4]/70 outline-none focus:outline-none focus:ring-0 transition-colors duration-150"
+            />
+            {searchQuery && (
               <button
-                onClick={() => createNote()}
-                className="mt-3.5 inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#172A3C] dark:text-[#A8CEF0] bg-[#DFD3C0]/70 dark:bg-[#254260]/80 hover:bg-[#DFD3C0] dark:hover:bg-[#254260] border border-[#213A50]/20 dark:border-[#7EAAD0]/50 transition-all duration-150 shadow-xs active:scale-95"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
               >
-                <Plus size={14} className="stroke-[2.5]" />
-                <span>{selectedFolderId === 'checklists' ? 'Create a checklist' : isWhiteboards ? 'Create a whiteboard' : 'Create a note'}</span>
+                <X size={12} />
               </button>
             )}
           </div>
-        ) : viewMode === 'gallery' ? (
-          <div className="grid grid-cols-2 gap-3">
-            {filteredNotes.map(note => (
-              <NoteCard
-                key={note.id}
-                note={note}
-                isSelected={note.id === activeNoteId}
-                viewMode="gallery"
-              />
-            ))}
-          </div>
-        ) : (
-          <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
-            {/* Pinned Section */}
-            {pinnedNotes.length > 0 && (
-              <div className="space-y-1">
-                <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
-                  Pinned
-                </div>
-                <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
-                  {pinnedNotes.map(note => (
-                    <NoteCard
-                      key={note.id}
-                      note={note}
-                      isSelected={note.id === activeNoteId}
-                      viewMode="list"
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+        </div>
+      )}
 
-            {/* Unpinned Notes Section */}
-            {unpinnedNotes.length > 0 && (
-              searchQuery.trim().length > 0 ? (
+      {!isMobile && notices}
+
+      {/* Notes List / Gallery container */}
+      {isMobile ? (
+        <MobileNotes
+          isSearchOpen={isSearchOpen}
+          onSearchOpenChange={(open) => onSearchOpenChange?.(open)}
+          onBackToFolders={onBackToFolders}
+          onOpenSettings={() => onOpenSettings?.()}
+          hasUpdate={hasUpdate}
+          notices={notices}
+        />
+      ) : (
+        <div className="flex-1 overflow-y-auto p-2">
+          {filteredNotes.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-4">
+              {selectedFolderId === 'checklists' ? (
+                <ListTodo size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
+              ) : isWhiteboards ? (
+                <Shapes size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
+              ) : (
+                <FileText size={36} className="mb-2 stroke-1 text-[#395060] dark:text-[#7EAAD0] opacity-80" />
+              )}
+              <p className="text-sm font-semibold text-[#1C2B36] dark:text-[#CBD8E3]">
+                {searchQuery
+                  ? `No notes matching "${searchQuery}"`
+                  : selectedFolderId === 'checklists'
+                  ? 'No Checklists Yet'
+                  : isWhiteboards
+                  ? 'No Whiteboards Yet'
+                  : unreadableCount > 0
+                  ? 'Your notes are still locked'
+                  : 'No Notes Yet'}
+              </p>
+              {!searchQuery && currentFolder?.id !== 'trash' && !isSelectionMode && (
+                <button
+                  onClick={() => createNote()}
+                  className="mt-3.5 inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#172A3C] dark:text-[#A8CEF0] bg-[#DFD3C0]/70 dark:bg-[#254260]/80 hover:bg-[#DFD3C0] dark:hover:bg-[#254260] border border-[#213A50]/20 dark:border-[#7EAAD0]/50 transition-all duration-150 shadow-xs active:scale-95"
+                >
+                  <Plus size={14} className="stroke-[2.5]" />
+                  <span>{selectedFolderId === 'checklists' ? 'Create a checklist' : isWhiteboards ? 'Create a whiteboard' : 'Create a note'}</span>
+                </button>
+              )}
+            </div>
+          ) : viewMode === 'gallery' ? (
+            <div className="grid grid-cols-2 gap-3">
+              {filteredNotes.map(note => (
+                <NoteCard
+                  key={note.id}
+                  note={note}
+                  isSelected={note.id === activeNoteId}
+                  viewMode="gallery"
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Pinned Section */}
+              {pinnedNotes.length > 0 && (
                 <div className="space-y-1">
-                  <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
-                    {unpinnedNotes.map(note => (
+                  <div className="px-2 text-[11px] leading-4 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                    Pinned
+                  </div>
+                  <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
+                    {pinnedNotes.map(note => (
                       <NoteCard
                         key={note.id}
                         note={note}
@@ -435,35 +377,53 @@ export const NotesList: React.FC<NotesListProps> = ({
                     ))}
                   </div>
                 </div>
-              ) : (
-                <div className={isMobile ? 'space-y-4' : 'space-y-3'}>
-                  {notesByBucket.map(group => (
-                    <div key={group.bucket} className="space-y-1">
-                      <div className="px-2 text-[11px] leading-4 font-medium md:font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
-                        {group.bucket}
-                      </div>
-                      <div className={isSelectionMode ? (isMobile ? "space-y-1.5" : "space-y-3") : isMobile ? "" : "space-y-1.5"}>
-                        {group.notes.map(note => (
-                          <NoteCard
-                            key={note.id}
-                            note={note}
-                            isSelected={note.id === activeNoteId}
-                            viewMode="list"
-                          />
-                        ))}
-                      </div>
+              )}
+
+              {/* Unpinned Notes Section */}
+              {unpinnedNotes.length > 0 && (
+                searchQuery.trim().length > 0 ? (
+                  <div className="space-y-1">
+                    <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
+                      {unpinnedNotes.map(note => (
+                        <NoteCard
+                          key={note.id}
+                          note={note}
+                          isSelected={note.id === activeNoteId}
+                          viewMode="list"
+                        />
+                      ))}
                     </div>
-                  ))}
-                </div>
-              )
-            )}
-          </div>
-        )}
-      </div>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {notesByBucket.map(group => (
+                      <div key={group.bucket} className="space-y-1">
+                        <div className="px-2 text-[11px] leading-4 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
+                          {group.bucket}
+                        </div>
+                        <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
+                          {group.notes.map(note => (
+                            <NoteCard
+                              key={note.id}
+                              note={note}
+                              isSelected={note.id === activeNoteId}
+                              viewMode="list"
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Bulk Action Bottom Toolbar (Active during Multi-Select) */}
       {isSelectionMode && (
-        <div className="relative border-t border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md px-5 py-2.5 flex items-center justify-between shrink-0 z-30 shadow-lg">
+        <div className={`relative flex items-center justify-between shrink-0 z-30 ${isMobile ? 'mx-3.5 mb-3 px-6 h-[64px] rounded-full bg-kyoto-card dark:bg-kyoto-cardDark shadow-[0_8px_24px_rgba(60,45,20,0.16)]' : 'px-5 py-2.5 border-t border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md shadow-lg'}`}>
           {/* Bulk ZIP Export Format Popover */}
           {showBulkExportMenu && selectedNoteIds.length > 0 && (
             <>

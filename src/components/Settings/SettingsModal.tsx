@@ -4,8 +4,8 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
+  Cloud,
   Download,
   Key,
   Loader2,
@@ -24,6 +24,8 @@ import { useNotes } from '../../store/NotesContext';
 import { RecoveryKeyRow } from './RecoveryKeyRow';
 import { SharedLinksRow } from './SharedLinksRow';
 import { MobilePageHeader } from '../Mobile/MobilePageHeader';
+import { cardClass as phoneCardClass } from '../Mobile/MobileNoteCard';
+import { syncLabel } from '../../utils/syncLabel';
 import { triggerHaptic } from '../../utils/haptics';
 import { MIN_PASSWORD_LENGTH } from '../../utils/crypto';
 import { sendsPassword } from '../../utils/login';
@@ -45,7 +47,7 @@ interface SettingsModalProps {
 }
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h4 className="px-1 text-[11px] font-semibold text-[#5A6E82] dark:text-[#8AA0B4]">{children}</h4>
+  <h4 className="px-1 text-[11px] phone:text-sm font-semibold text-[#5A6E82] dark:text-[#8AA0B4] phone:text-kyoto-ink dark:phone:text-kyoto-inkDark">{children}</h4>
 );
 
 const Switch: React.FC<{ isOn: boolean }> = ({ isOn }) => (
@@ -54,7 +56,7 @@ const Switch: React.FC<{ isOn: boolean }> = ({ isOn }) => (
   </span>
 );
 
-const cardClass =
+const windowCardClass =
   'rounded-xl border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 overflow-hidden divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
 const rowClass =
   'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-xs font-semibold text-left hover:bg-[#E5DCCB]/70 dark:hover:bg-[#223344] transition-colors';
@@ -72,8 +74,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenUpdate,
   isPage = false,
 }) => {
-  const { user, openAuthModal, changePassword, deleteAccount, sendPasswordReset } = useAuth();
-  const { detachAccountNotes, theme, toggleTheme, importNotes, exportAllNotes } = useNotes();
+  const { user, openAuthModal, syncStatus, changePassword, deleteAccount, sendPasswordReset } = useAuth();
+  const { detachAccountNotes, theme, toggleTheme, importNotes, exportAllNotes, syncWithCloud } = useNotes();
   const importInputRef = useRef<HTMLInputElement>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -217,7 +219,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     : "Updates haven't been checked yet";
 
   // A phone page has room for bigger text and touch targets than the window
-  const row = isPage ? `${rowClass} !text-sm !font-medium min-h-[52px]` : rowClass;
+  const row = isPage ? `${rowClass} !text-[15px] !font-medium !px-4 min-h-[56px] active:!bg-kyoto-line/40 dark:active:!bg-kyoto-lineDark/60 hover:!bg-transparent dark:hover:!bg-transparent` : rowClass;
+  const cardClass = isPage ? `${phoneCardClass} divide-y divide-kyoto-line dark:divide-kyoto-lineDark` : windowCardClass;
   const input = isPage ? `${inputClass} !text-base h-11` : inputClass;
 
   const sections = (
@@ -429,6 +432,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className={cardClass}>
             <p className="px-3.5 py-2.5 text-[11px] text-[#5A6E82] dark:text-[#8AA0B4] truncate">{user.email}</p>
 
+            {/* The phone's pages have no cloud button of their own */}
+            {isPage && (
+              <button
+                type="button"
+                aria-label={`Account and sync, ${syncLabel(true, syncStatus)}`}
+                onClick={() => {
+                  triggerHaptic();
+                  syncWithCloud(true, true);
+                  onClose();
+                  openAuthModal();
+                }}
+                className={row}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Cloud size={15} className={syncStatus === 'error' ? 'text-red-500' : 'text-[#213A50] dark:text-[#7EAAD0]'} />
+                  Account and sync
+                </span>
+                <span className="flex items-center gap-1.5 text-[13px] font-normal text-kyoto-muted dark:text-kyoto-mutedDark">
+                  {syncLabel(true, syncStatus)}
+                  <ChevronRight size={15} />
+                </span>
+              </button>
+            )}
+
             <div>
               <button
                 type="button"
@@ -575,21 +602,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (isPage) {
     return (
-      <section className="w-full h-full flex flex-col bg-[#F6EFE4] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3]">
-        <MobilePageHeader
-          title="Settings"
-          leading={
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Back"
-              className="w-10 h-10 -ml-3 flex items-center justify-center text-apple-yellow dark:text-[#7EAAD0]"
-            >
-              <ChevronLeft size={24} />
-            </button>
-          }
-        />
-        <div className="flex-1 overflow-y-auto px-4 pt-1 pb-6 space-y-6">{sections}</div>
+      <section className="w-full h-full overflow-y-auto no-scrollbar px-4 pt-3 pb-28 space-y-6 bg-kyoto-page dark:bg-kyoto-pageDark text-kyoto-ink dark:text-kyoto-inkDark">
+        <MobilePageHeader title="Settings" subtitle={user ? syncLabel(true, syncStatus) : 'Not signed in'} onBack={onClose} />
+        {sections}
       </section>
     );
   }

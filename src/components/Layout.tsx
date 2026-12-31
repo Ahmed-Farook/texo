@@ -79,6 +79,9 @@ export const Layout: React.FC = () => {
   const [mobilePage, setMobilePage] = useState<'list' | 'folders' | 'settings'>('list');
   const mobilePageRef = useRef(mobilePage);
   mobilePageRef.current = mobilePage;
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const isSearchOpenRef = useRef(isSearchOpen);
+  isSearchOpenRef.current = isSearchOpen;
   const [isCreateMenuOpen, setIsCreateMenuOpen] = useState(false);
   const isCreateMenuOpenRef = useRef(isCreateMenuOpen);
   isCreateMenuOpenRef.current = isCreateMenuOpen;
@@ -232,9 +235,10 @@ export const Layout: React.FC = () => {
       return true;
     }
 
-    // 5. If search query is active, clear it
-    if (searchQueryRef.current && searchQueryRef.current.trim().length > 0) {
+    // 5. Close search
+    if (isSearchOpenRef.current || searchQueryRef.current.trim().length > 0) {
       setSearchQuery('');
+      setIsSearchOpen(false);
       return true;
     }
 
@@ -278,7 +282,7 @@ export const Layout: React.FC = () => {
       isCreateMenuOpen,
       mobileView === 'editor',
       mobilePage !== 'list',
-      searchQuery.trim().length > 0,
+      isSearchOpen || searchQuery.trim().length > 0,
     ].filter(Boolean).length +
     // A folder opens from the Folders page, which opens from Notes
     (mobilePage === 'folders' || selectedFolderId === 'default' ? 0 : isFolderOpen ? 2 : 1);
@@ -352,6 +356,8 @@ export const Layout: React.FC = () => {
     if (mobileView === 'editor') {
       setMobilePage('list');
       setIsCreateMenuOpen(false);
+      // What was searched for stays; an empty search field doesn't
+      setIsSearchOpen(false);
     } else {
       setStartDrawing(false);
     }
@@ -382,6 +388,7 @@ export const Layout: React.FC = () => {
 
   const handleSelectTab = (tab: MobileTab) => {
     setSearchQuery('');
+    setIsSearchOpen(false);
     if (tab === 'folders') {
       setMobilePage(tab);
       return;
@@ -405,7 +412,7 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-[100dvh] min-h-[100dvh] w-screen overflow-hidden bg-[#F7F2EA] dark:bg-[#131B24] font-sans pb-[env(safe-area-inset-bottom,0px)]">
+    <div className="flex flex-col h-[100dvh] min-h-[100dvh] w-screen overflow-hidden bg-[#F7F2EA] dark:bg-[#131B24] phone:bg-kyoto-page dark:phone:bg-kyoto-pageDark font-sans pb-[env(safe-area-inset-bottom,0px)]">
       {/* Shared Note Loading / Error Full-Screen State */}
       {(sharedNoteLoading || sharedNoteError) && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-[#F7F2EA] dark:bg-[#131B24]">
@@ -444,7 +451,7 @@ export const Layout: React.FC = () => {
 
       {/* The phone's list screens have no top bar: keep them clear of the status bar */}
       {mobileView === 'list' && (
-        <div className="md:hidden shrink-0 h-[env(safe-area-inset-top,0px)] bg-[#F6EFE4] dark:bg-[#16202A]" />
+        <div className="md:hidden shrink-0 h-[env(safe-area-inset-top,0px)] bg-kyoto-page dark:bg-kyoto-pageDark" />
       )}
 
       {/* Software Update Notification Banner */}
@@ -498,12 +505,17 @@ export const Layout: React.FC = () => {
 
         {/* Mobile / Android Responsive Layout */}
         <div className="flex md:hidden flex-1 overflow-hidden relative">
-          {mobileView === 'list' ? (
+          {mobileView === 'list' ? !isDesktop && (
             <div className="w-full h-full flex flex-col relative">
               <div className="flex-1 min-h-0">
                 {mobilePage === 'folders' ? (
                   <MobileFolders
                     onOpenSettings={() => setMobilePage('settings')}
+                    onOpenSearch={() => {
+                      setSelectedFolderId('default');
+                      setIsSearchOpen(true);
+                      setMobilePage('list');
+                    }}
                     hasUpdate={Boolean(updater.updateInfo?.hasUpdate)}
                     onOpenFolder={(id) => {
                       setSelectedFolderId(id);
@@ -515,6 +527,8 @@ export const Layout: React.FC = () => {
                 ) : (
                   <NotesList
                     isMobile
+                    isSearchOpen={isSearchOpen}
+                    onSearchOpenChange={setIsSearchOpen}
                     onOpenSettings={() => setMobilePage('settings')}
                     onBackToFolders={() => setMobilePage('folders')}
                     onCheckUpdates={updater.openModal}

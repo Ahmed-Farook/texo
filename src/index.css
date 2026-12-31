@@ -116,6 +116,17 @@
   color: #1C2B36;
 }
 
+/* Phones: a lighter title. Size, line height and width stay the same (regular letters are narrower, so they sit
+   less tightly), because drawings are placed on top of the text and must still line up with it. */
+@media (max-width: 767.98px), (max-width: 959.98px) and (max-height: 500.98px) and (pointer: coarse) {
+  .tiptap > h1:first-child,
+  .tiptap > h1:first-of-type,
+  .tiptap h1:first-of-type {
+    font-weight: 400;
+    letter-spacing: 0.01em;
+  }
+}
+
 /* Ensure whatever block immediately follows the title heading has clear separation */
 .tiptap > h1:first-child + *,
 .tiptap > h1:first-of-type + *,
@@ -681,6 +692,25 @@ mark {
     url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paperNoiseDark'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paperNoiseDark)' opacity='0.03'/%3E%3C/svg%3E");
   background-repeat: no-repeat, repeat;
   background-size: 100% 100%, 180px 180px;
+}
+
+@media (max-width: 767.98px), (max-width: 959.98px) and (max-height: 500.98px) and (pointer: coarse) {
+  .apple-paper-bg {
+    background-color: #FDFAF4;
+    background-image: none;
+  }
+  .dark .apple-paper-bg {
+    background-color: #1B2632;
+    background-image: none;
+  }
+
+  /* Empty circles stay easy to see on the plain card */
+  ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
+    border-color: #A89A82;
+  }
+  .dark ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
+    border-color: #7089A0;
+  }
 }
 
 /* ==========================================================================

@@ -4,6 +4,7 @@ import { Editor } from '@tiptap/react';
 import { HighlighterIcon, PenIcon } from '../Drawing/DrawingIcons';
 import {
   Keyboard,
+  PencilLine,
   Eraser,
   Lasso,
   Hand,
@@ -304,22 +305,26 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
       ? penSize
       : eraserSize;
 
+  const setPenMode = (on: boolean) => {
+    triggerHaptic();
+    setShowPenPopover(false);
+    setShowEraserPopover(false);
+    onTogglePenMode(on);
+  };
+
   return (
+    // Phones: a rounded bar under the note, with Draw beside it. It takes its own room, so it never covers what you type.
+    <div className="md:contents order-last shrink-0 relative z-30 px-3.5 pt-1.5 pb-3 flex items-center gap-2.5 select-none">
     <div
       ref={toolbarScrollRef}
-      className="h-11 md:h-10 flex flex-nowrap items-center gap-1 px-2.5 border-t md:border-t-0 md:border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0] dark:bg-[#151E28] md:sticky md:top-0 z-30 select-none text-xs shrink-0 overflow-x-auto no-scrollbar order-last md:order-first"
+      className="h-10 flex flex-nowrap items-center gap-1 px-2.5 md:border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0] dark:bg-[#151E28] md:sticky md:top-0 z-30 select-none text-xs shrink-0 overflow-x-auto no-scrollbar md:order-first phone:flex-1 phone:min-w-0 phone:h-[56px] phone:px-3 phone:gap-0.5 phone:rounded-full phone:bg-kyoto-page dark:phone:bg-kyoto-lineDark phone:shadow-[0_6px_18px_rgba(60,45,20,0.12)] phone:[&_button]:min-w-[42px] phone:[&_button]:h-[42px] phone:[&_button]:justify-center phone:[&_button]:flex phone:[&_button]:items-center phone:[&_button]:rounded-full phone:[&_svg]:w-5 phone:[&_svg]:h-5"
     >
       {/* 1. Mode Switcher: Type vs Draw */}
-      <div className="flex items-center bg-[#E5DCCB]/90 dark:bg-[#1A2530] border border-[#DFD3C0] dark:border-[#263747] rounded-lg p-0.5 shrink-0">
+      <div className="phone:hidden flex items-center bg-[#E5DCCB]/90 dark:bg-[#1A2530] border border-[#DFD3C0] dark:border-[#263747] rounded-lg p-0.5 shrink-0">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            triggerHaptic();
-            setShowPenPopover(false);
-            setShowEraserPopover(false);
-            onTogglePenMode(false);
-          }}
+          onClick={() => setPenMode(false)}
           title="Type (Keyboard Text Mode)"
           className={`flex items-center space-x-1 px-2 py-1 rounded text-xs font-semibold transition-colors duration-75 outline-none ${
             !isPenMode
@@ -334,10 +339,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            triggerHaptic();
-            onTogglePenMode(true);
-          }}
+          onClick={() => setPenMode(true)}
           title="Draw (Samsung Notes Stylus & Pen Mode)"
           className={`flex items-center space-x-1 px-2 py-1 rounded text-xs font-semibold transition-colors duration-75 outline-none ${
             isPenMode
@@ -350,7 +352,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         </button>
       </div>
 
-      <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+      <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
       {/* 2. Undo & Redo (Positioned immediately after Type & Draw) */}
       <button
@@ -363,7 +365,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         }}
         disabled={isPenMode ? !canDrawingUndo : !editor.can().undo()}
         title="Undo"
-        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none"
+        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
       >
         <Undo2 size={15} />
       </button>
@@ -378,12 +380,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         }}
         disabled={isPenMode ? !canDrawingRedo : !editor.can().redo()}
         title="Redo"
-        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none"
+        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
       >
         <Redo2 size={15} />
       </button>
 
-      <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+      <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
       {/* 3. DRAWING MODE TOOLS (Samsung Notes Style with Double-Tap / 2nd-Click Popovers) */}
       {isPenMode ? (
@@ -406,7 +408,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                 {activeDrawingTool === 'highlighter' ? 'Highlighter' : 'Pen'}
               </span>
               <div
-                className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/40 shadow-xs shrink-0 ml-0.5"
+                className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/40 phone:border-white/70 shadow-xs shrink-0 ml-0.5"
                 style={{ backgroundColor: currentToolColor }}
               />
             </button>
@@ -764,7 +766,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <Heading3 size={15} />
           </button>
 
-          <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-0.5 shrink-0" />
+          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
           {/* Basic Formatting */}
           <button
@@ -772,7 +774,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => runCommand(() => editor.chain().focus().toggleBold().run())}
             title="Bold"
-            className={getBtnClass(editor.isActive('bold'))}
+            className={`${getBtnClass(editor.isActive('bold'))} phone:-order-1`}
           >
             <Bold size={15} />
           </button>
@@ -826,7 +828,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <LinkIcon size={15} />
           </button>
 
-          <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-0.5 shrink-0" />
+          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
           {/* Lists */}
           <button
@@ -834,7 +836,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => runCommand(() => editor.chain().focus().toggleTaskList().run())}
             title="Checklist"
-            className={getBtnClass(editor.isActive('taskList'))}
+            className={`${getBtnClass(editor.isActive('taskList'))} phone:-order-1`}
           >
             <CheckSquare size={15} />
           </button>
@@ -844,7 +846,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => runCommand(() => editor.chain().focus().toggleBulletList().run())}
             title="Bullet List"
-            className={getBtnClass(editor.isActive('bulletList'))}
+            className={`${getBtnClass(editor.isActive('bulletList'))} phone:-order-1`}
           >
             <List size={15} />
           </button>
@@ -859,7 +861,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <ListOrdered size={15} />
           </button>
 
-          <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-0.5 shrink-0" />
+          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
           {/* Quotes & Code & Divider */}
           <button
@@ -892,7 +894,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <Minus size={15} />
           </button>
 
-          <div className="h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-0.5 shrink-0" />
+          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
 
           {/* Photo / Image Insertion */}
           <input
@@ -910,7 +912,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               imageInputRef.current?.click();
             }}
             title="Add Photo / Image"
-            className="flex items-center space-x-1 p-1.5 rounded shrink-0 text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
+            className="phone:-order-1 flex items-center space-x-1 p-1.5 rounded shrink-0 text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
           >
             <ImagePlus size={15} />
             <span className="hidden sm:inline">Photo</span>
@@ -983,6 +985,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           )}
         </>
       )}
+    </div>
+      <button
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => setPenMode(!isPenMode)}
+        aria-label={isPenMode ? 'Back to typing' : 'Draw'}
+        className="md:hidden w-14 h-14 shrink-0 rounded-full flex items-center justify-center bg-apple-yellow dark:bg-[#A8CEF0] text-white dark:text-kyoto-pageDark shadow-[0_6px_18px_rgba(60,45,20,0.2)] active:scale-95 transition-transform"
+      >
+        {isPenMode ? <Keyboard size={22} strokeWidth={1.8} /> : <PencilLine size={22} strokeWidth={1.8} />}
+      </button>
     </div>
   );
 };

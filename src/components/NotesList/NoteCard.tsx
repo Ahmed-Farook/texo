@@ -1,24 +1,12 @@
-import React, { useState, useRef } from 'react';
+import React from 'react';
 import { Pin, Trash2, RotateCcw, Check, Lock, Shapes, ListTodo } from 'lucide-react';
 import { Note, ViewMode } from '../../types/note';
 import { formatListDate } from '../../utils/dateUtils';
 import { useNotes } from '../../store/NotesContext';
-import { triggerHaptic } from '../../utils/haptics';
 import { noteKind } from '../../utils/lockedNote';
 import { isChecklistNote } from '../../utils/storage';
-
-const PHONE_PREVIEW_LENGTH = 32;
-
-/** The first few words, so the phone list stays easy to scan */
-const shortPreview = (text: string): string => {
-  const clean = text.trim().replace(/\s+/g, ' ');
-  if (clean.length <= PHONE_PREVIEW_LENGTH) return clean;
-  const cut = clean.slice(0, PHONE_PREVIEW_LENGTH + 1);
-  const lastSpace = cut.lastIndexOf(' ');
-  // One very long word (a link, or a language without spaces) is cut where it is
-  const short = lastSpace > PHONE_PREVIEW_LENGTH / 2 ? cut.slice(0, lastSpace) : Array.from(cut).slice(0, -1).join('');
-  return `${short.replace(/[\s.,;:!?…-]+$/, '')}…`;
-};
+import { useNoteGestures } from './useNoteGestures';
+import { SwipeActions } from './SwipeActions';
 
 interface NoteCardProps {
   note: Note;
@@ -28,141 +16,14 @@ interface NoteCardProps {
 
 export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }) => {
   const {
-    setActiveNoteId,
     togglePinNote,
     deleteNote,
     restoreNote,
-    isSelectionMode,
-    selectedNoteIds,
-    toggleSelectNote,
-    enterSelectionMode,
     unlockedNoteIds,
     widgetPinnedNoteId,
   } = useNotes();
 
-  const isChecked = selectedNoteIds.includes(note.id);
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const isLongPressRef = useRef(false);
-
-  // Mobile Touch Swipe Gesture State
-  const [swipeOffset, setSwipeOffset] = useState(0);
-  const swipeOffsetRef = useRef(0);
-  const touchStartXRef = useRef<number | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
-  const isSwipingRef = useRef(false);
-  const hasTriggeredHapticRef = useRef(false);
-
-  const startLongPress = () => {
-    isLongPressRef.current = false;
-    longPressTimerRef.current = setTimeout(() => {
-      isLongPressRef.current = true;
-      triggerHaptic();
-      enterSelectionMode(note.id);
-    }, 450);
-  };
-
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
-
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (isSelectionMode) return;
-    touchStartXRef.current = e.touches[0].clientX;
-    touchStartYRef.current = e.touches[0].clientY;
-    isSwipingRef.current = false;
-    hasTriggeredHapticRef.current = false;
-    startLongPress();
-  };
-
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (isSelectionMode || touchStartXRef.current === null || touchStartYRef.current === null) return;
-    const dx = e.touches[0].clientX - touchStartXRef.current;
-    const dy = e.touches[0].clientY - touchStartYRef.current;
-    const absX = Math.abs(dx);
-    const absY = Math.abs(dy);
-
-    // If scrolling vertically, let the parent scroll view handle it without triggering horizontal swipe
-    if (!isSwipingRef.current && absY > 8 && absY * 1.3 > absX) {
-      cancelLongPress();
-      return;
-    }
-
-    // Require deliberate horizontal movement (at least 18px and dominant over vertical) to start swipe
-    if (!isSwipingRef.current && absX > 18 && absX > absY * 1.5) {
-      isSwipingRef.current = true;
-      cancelLongPress();
-    }
-
-    if (isSwipingRef.current) {
-      cancelLongPress();
-      // Allow sliding across the entire note box (just like in Apple Notes)
-      const sign = dx > 0 ? 1 : -1;
-      const clamped = sign * Math.min(340, absX);
-
-      // Trigger a subtle tactile haptic pulse exactly when crossing the full-swipe threshold (180px)
-      const FULL_SWIPE_THRESHOLD = 180;
-      if (Math.abs(clamped) >= FULL_SWIPE_THRESHOLD && !hasTriggeredHapticRef.current) {
-        hasTriggeredHapticRef.current = true;
-        triggerHaptic();
-      } else if (Math.abs(clamped) < FULL_SWIPE_THRESHOLD) {
-        hasTriggeredHapticRef.current = false;
-      }
-
-      swipeOffsetRef.current = clamped;
-      setSwipeOffset(clamped);
-    }
-  };
-
-  const handleTouchEnd = () => {
-    cancelLongPress();
-    const currentOffset = swipeOffsetRef.current;
-    const wasSwiping = isSwipingRef.current;
-
-    touchStartXRef.current = null;
-    touchStartYRef.current = null;
-    swipeOffsetRef.current = 0;
-    hasTriggeredHapticRef.current = false;
-
-    // Full swipe threshold: only delete or pin when swiped from one end to another (180px)
-    const FULL_SWIPE_THRESHOLD = 180;
-
-    if (wasSwiping) {
-      if (currentOffset < -FULL_SWIPE_THRESHOLD) {
-        // Swiped from right to left end: Delete note
-        triggerHaptic();
-        deleteNote(note.id);
-      } else if (currentOffset > FULL_SWIPE_THRESHOLD) {
-        // Swiped from left to right end: Pin or restore
-        triggerHaptic();
-        if (note.isTrash) {
-          restoreNote(note.id);
-        } else {
-          togglePinNote(note.id);
-        }
-      }
-    }
-
-    setSwipeOffset(0);
-    setTimeout(() => {
-      isSwipingRef.current = false;
-    }, 120);
-  };
-
-  const handleClick = (e: React.MouseEvent) => {
-    if (isLongPressRef.current) {
-      isLongPressRef.current = false;
-      return;
-    }
-    if (isSelectionMode) {
-      e.stopPropagation();
-      toggleSelectNote(note.id);
-    } else {
-      setActiveNoteId(note.id);
-    }
-  };
+  const { isSelectionMode, isChecked, swipeOffset, isSwiping, holdHandlers, swipeHandlers } = useNoteGestures(note);
 
   const handlePin = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -182,16 +43,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
   if (viewMode === 'gallery') {
     return (
       <div
-        onClick={handleClick}
-        onTouchStart={startLongPress}
-        onTouchEnd={cancelLongPress}
-        onTouchMove={cancelLongPress}
-        onContextMenu={(e) => {
-          if (!isSelectionMode) {
-            e.preventDefault();
-            enterSelectionMode(note.id);
-          }
-        }}
+        {...holdHandlers}
         className={`group relative flex flex-col justify-between p-3.5 rounded-xl border transition-all cursor-pointer select-none aspect-[4/3] active:scale-[0.98] ${
           isSelectionMode
             ? isChecked
@@ -278,93 +130,16 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
   // Standard List View Card (Apple Notes style with mobile swipe actions)
   return (
     <div className="relative overflow-hidden rounded-xl">
-      {/* Swipe reveal background actions: Solid full-width background matching Apple Notes */}
-      {swipeOffset !== 0 && (
-        <div
-          className={`absolute inset-0 flex items-center rounded-xl overflow-hidden pointer-events-none select-none transition-colors ${
-            swipeOffset > 0
-              ? note.isTrash
-                ? 'bg-emerald-700 dark:bg-emerald-800'
-                : 'bg-[#213A50] dark:bg-[#2A4763]'
-              : 'bg-red-600 dark:bg-red-700'
-          }`}
-        >
-          {/* Swiping Right: Pin / Unpin (or Restore if in trash) */}
-          {swipeOffset > 0 && (
-            <div className="h-full w-full flex items-center px-5 justify-start text-white">
-              <div
-                className={`flex items-center space-x-2 transition-transform duration-150 ${
-                  Math.abs(swipeOffset) >= 180 ? 'scale-110 font-bold' : 'scale-100 font-medium'
-                }`}
-              >
-                {note.isTrash ? (
-                  <>
-                    <RotateCcw size={17} className="stroke-[2.5]" />
-                    <span className="text-xs tracking-wide">
-                      {Math.abs(swipeOffset) >= 180 ? 'Release to Restore' : 'Restore'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Pin
-                      size={17}
-                      className={
-                        note.isPinned
-                          ? 'stroke-[2.5]'
-                          : 'fill-white stroke-[2.5]'
-                      }
-                    />
-                    <span className="text-xs tracking-wide">
-                      {Math.abs(swipeOffset) >= 180
-                        ? note.isPinned
-                          ? 'Release to Unpin'
-                          : 'Release to Pin'
-                        : note.isPinned
-                        ? 'Unpin'
-                        : 'Pin'}
-                    </span>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* Swiping Left: Delete */}
-          {swipeOffset < 0 && (
-            <div className="h-full w-full flex items-center px-5 justify-end text-white">
-              <div
-                className={`flex items-center space-x-2 transition-transform duration-150 ${
-                  Math.abs(swipeOffset) >= 180 ? 'scale-110 font-bold' : 'scale-100 font-medium'
-                }`}
-              >
-                <span className="text-xs tracking-wide">
-                  {Math.abs(swipeOffset) >= 180 ? 'Release to Delete' : 'Delete'}
-                </span>
-                <Trash2 size={17} className="stroke-[2.5]" />
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      <SwipeActions note={note} offset={swipeOffset} />
 
       {/* Foreground Note Card */}
       <div
-        onClick={handleClick}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
+        {...swipeHandlers}
         style={{
           transform: `translateX(${swipeOffset}px)`,
-          transition: isSwipingRef.current ? 'none' : 'transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)',
+          transition: isSwiping ? 'none' : 'transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)',
         }}
-        onContextMenu={(e) => {
-          if (!isSelectionMode) {
-            e.preventDefault();
-            enterSelectionMode(note.id);
-          }
-        }}
-        className={`group relative px-2 md:px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
+        className={`group relative px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
           isSelectionMode
             ? isChecked
               ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-xs text-neutral-900 dark:text-[#E8EEF3]'
@@ -388,7 +163,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
       )}
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-[7px] md:mb-0.5">
+        <div className="flex items-center justify-between mb-0.5">
           <div className="flex items-center space-x-1.5 min-w-0 pr-2">
             {noteKind(note) === 'whiteboard' && (
               <Shapes size={13} aria-label="Whiteboard" className="shrink-0 opacity-70" />
@@ -404,7 +179,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
               />
             )}
             <h4
-              className={`font-semibold text-sm leading-5 md:text-xs md:leading-snug truncate ${
+              className={`font-semibold text-xs leading-snug truncate ${
                 !isSelectionMode && isSelected ? 'text-white' : 'text-[#1C2B36] dark:text-[#E8EEF3]'
               }`}
             >
@@ -466,21 +241,12 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
                 />
               </button>
             )}
-
-            {/* On phones the time sits here, away from the preview */}
-            <span
-              className={`md:hidden pl-1 text-xs whitespace-nowrap ${
-                !isSelectionMode && isSelected ? 'text-white/70' : 'text-[#5A6E82] dark:text-[#8AA0B4]'
-              }`}
-            >
-              {formatListDate(note.updatedAt)}
-            </span>
           </div>
         </div>
 
-        <div className="flex items-baseline md:space-x-1.5 text-xs md:text-[11px] overflow-hidden">
+        <div className="flex items-baseline space-x-1.5 text-[11px] leading-4 overflow-hidden">
           <span
-            className={`hidden md:inline shrink-0 font-normal ${
+            className={`shrink-0 font-normal ${
               !isSelectionMode && isSelected
                 ? 'text-white/70'
                 : 'text-[#6E7E8E] dark:text-[#8299AD]'
@@ -507,13 +273,7 @@ export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }
                   return `✓ ${completedTasks}/${totalTasks} completed`;
                 }
               }
-              if (!note.plainTextPreview) return 'No additional text';
-              return (
-                <>
-                  <span className="md:hidden">{shortPreview(note.plainTextPreview)}</span>
-                  <span className="hidden md:inline">{note.plainTextPreview}</span>
-                </>
-              );
+              return note.plainTextPreview || 'No additional text';
             })()}
           </span>
         </div>

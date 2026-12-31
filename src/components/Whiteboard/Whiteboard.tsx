@@ -47,8 +47,8 @@ export const Whiteboard: React.FC<{ note: Note; isSharedPreview: boolean }> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 h-full flex flex-col bg-[#FAF6EF] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3]">
-      <div className="h-11 px-4 flex items-center gap-3 shrink-0 border-b border-apple-border dark:border-apple-borderDark">
+    <div className="flex-1 min-w-0 h-full flex flex-col phone:rounded-t-[30px] phone:overflow-hidden bg-[#FAF6EF] dark:bg-[#16202A] phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark text-[#1C2B36] dark:text-[#E8EEF3]">
+      <div className="h-11 phone:h-[52px] px-4 phone:px-5 flex items-center gap-3 shrink-0 border-b border-apple-border dark:border-apple-borderDark">
         <input
           type="text"
           aria-label="Whiteboard name"

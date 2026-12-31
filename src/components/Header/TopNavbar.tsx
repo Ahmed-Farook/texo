@@ -24,6 +24,8 @@ import { useAuth } from '../../store/AuthContext';
 import { triggerHaptic } from '../../utils/haptics';
 import { TexoMark } from '../common/TexoMark';
 import { NoteMenu } from './NoteMenu';
+import { roundButtonClass } from '../Mobile/MobilePageHeader';
+import { syncLabel } from '../../utils/syncLabel';
 import { VersionHistoryModal } from '../common/VersionHistoryModal';
 import { LockNoteModal } from '../common/LockNoteModal';
 import { isWhiteboardNote } from '../../utils/whiteboard';
@@ -52,6 +54,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
     activeNote,
     createNote,
     deleteNote,
+    togglePinNote,
     theme,
     toggleTheme,
     exportCurrentNote,
@@ -140,7 +143,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   };
 
   return (
-    <header className={`${inMobileNote ? '' : 'phone:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
+    <header className={`${inMobileNote ? '' : 'phone:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] phone:h-[calc(64px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] phone:border-b-0 phone:!bg-kyoto-page dark:phone:!bg-kyoto-pageDark border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
       {/* Left controls: Traffic light clearance on Mac + navigation */}
       <div className="flex items-center gap-1.5 [app-region:no-drag]">
         {/* Dedicated clearance spacer strictly for macOS window traffic lights */}
@@ -159,10 +162,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                 setActiveNoteId(null);
               }
             }}
-            className="md:hidden flex items-center space-x-1 text-apple-yellow hover:text-apple-yellowHover dark:text-[#7EAAD0] dark:hover:text-[#9DC3E6] text-xs font-semibold py-1 pr-1.5 pl-0.5 rounded active:opacity-70 transition-opacity"
+            aria-label={`Back to ${selectedFolderId === 'whiteboards' ? 'whiteboards' : selectedFolderId === 'checklists' ? 'checklists' : 'notes'}`}
+            className={`md:hidden ${roundButtonClass}`}
           >
-            <ChevronLeft size={18} />
-            <span>{selectedFolderId === 'whiteboards' ? 'Whiteboards' : selectedFolderId === 'checklists' ? 'Checklists' : 'Notes'}</span>
+            <ChevronLeft size={21} />
           </button>
         )}
 
@@ -215,7 +218,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
       </div>
 
       {/* Right controls */}
-      <div className="flex items-center gap-1 sm:gap-1.5 [app-region:no-drag]">
+      <div className="flex items-center gap-1 sm:gap-1.5 phone:gap-2 [app-region:no-drag]">
         {/* Hidden file input for importing .txt, .md, .html, or .zip archives */}
         <input
           ref={importInputRef}
@@ -311,7 +314,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               else setIsShareModalOpen(true);
             }}
             title="Share read-only public web link"
-            className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+            className={`phone:w-11 phone:h-11 phone:rounded-full phone:flex phone:items-center phone:justify-center phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark phone:text-kyoto-ink dark:phone:text-kyoto-inkDark phone:[&>svg]:w-[19px] phone:[&>svg]:h-[19px] p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
           >
             <Share2 size={17} />
           </button>
@@ -470,19 +473,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             isSharedPreview={isSharedPreview}
             isUnlocked={unlockedNoteIds.has(activeNote.id)}
             isDark={theme === 'dark'}
-            syncLabel={
-              !user
-                ? 'Sign in to sync'
-                : syncStatus === 'syncing'
-                ? 'Syncing...'
-                : syncStatus === 'synced'
-                ? 'Synced'
-                : syncStatus === 'offline'
-                ? 'Offline'
-                : 'Sync problem'
-            }
+            syncLabel={syncLabel(Boolean(user), syncStatus)}
             hasSyncProblem={Boolean(user) && syncStatus === 'error'}
-            onShare={() => (isStillLocked ? openLockModal('unlock') : setIsShareModalOpen(true))}
+            onTogglePin={() => togglePinNote(activeNote.id)}
             onHistory={() => setIsHistoryOpen(true)}
             onExport={(format) => exportCurrentNote(format, activeNote)}
             onLock={() => openLockModal(activeNote.isLocked ? 'unlock' : 'lock')}

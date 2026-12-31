@@ -12,7 +12,7 @@ interface UpdateBannerProps {
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({ updateInfo, onOpenDetails, onDismiss }) => (
   <aside
     aria-label="Software update notification"
-    className="shrink-0 flex items-center gap-2 pl-4 pr-1.5 py-1.5 md:py-1 border-b border-[#DFD3C0] dark:border-[#2D435A] bg-[#E5DCCB] dark:bg-[#1F3040] text-[#1C2B36] dark:text-[#E8EEF3] select-none animate-in slide-in-from-top-2 duration-200 [app-region:no-drag]"
+    className="phone:mx-4 phone:mt-2 phone:rounded-[18px] phone:border-b-0 phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark shrink-0 flex items-center gap-2 pl-4 pr-1.5 py-1.5 md:py-1 border-b border-[#DFD3C0] dark:border-[#2D435A] bg-[#E5DCCB] dark:bg-[#1F3040] text-[#1C2B36] dark:text-[#E8EEF3] select-none animate-in slide-in-from-top-2 duration-200 [app-region:no-drag]"
   >
     <p className="flex-1 min-w-0 truncate text-sm md:text-[13px] font-medium">
       texō {updateInfo.latestVersion} is ready

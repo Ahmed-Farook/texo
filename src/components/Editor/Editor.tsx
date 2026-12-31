@@ -14,10 +14,10 @@ import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableCell from '@tiptap/extension-table-cell';
 import TableHeader from '@tiptap/extension-table-header';
-import { RotateCcw, Trash2, Search, ChevronUp, ChevronDown, X, Plus, Edit3, Lock, Eye, EyeOff, Fingerprint, BookmarkPlus } from 'lucide-react';
+import { RotateCcw, Trash2, Search, ChevronUp, ChevronDown, X, Plus, Edit3, Lock, Eye, EyeOff, Fingerprint, BookmarkPlus, Folder as FolderIcon } from 'lucide-react';
 
 import { useNotes } from '../../store/NotesContext';
-import { formatEditorDate } from '../../utils/dateUtils';
+import { formatEdited, formatEditorDate } from '../../utils/dateUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { isTouchDevice } from '../../utils/device';
 import { getHistoryShortcut } from '../../utils/historyShortcut';
@@ -583,6 +583,7 @@ interface EditorProps {
 export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChecklist, startDrawing = false }) => {
   const {
     activeNote,
+    folders,
     createNote,
     updateNote,
     restoreNote,
@@ -1560,8 +1561,10 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     );
   }
 
+  const noteFolder = folders.find((f) => f.id === activeNote.folderId && !['default', 'checklists', 'trash'].includes(f.id));
+
   return (
-    <div className="flex-1 apple-paper-bg flex flex-col h-full overflow-hidden relative select-text animate-editor-enter">
+    <div className="flex-1 apple-paper-bg phone:rounded-t-[30px] flex flex-col h-full overflow-hidden relative select-text animate-editor-enter">
       {/* Samsung Notes Toolbar (Hidden in Checklist-only mode) */}
       <EditorToolbar
         editor={editor}
@@ -1880,7 +1883,16 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
         >
           <div className="max-w-3xl mx-auto">
             {/* Note Date Header: scrolls away with note content */}
-            <div className="pt-2 pb-3 flex items-center justify-center text-[11px] text-[#6E8092] dark:text-[#8AA0B4] select-none pointer-events-none">
+            <div className="md:hidden pt-3 pb-3 flex items-center gap-2.5 min-w-0 text-[13px] text-kyoto-muted dark:text-kyoto-mutedDark select-none pointer-events-none">
+              {noteFolder && (
+                <span className="h-8 px-3 min-w-0 rounded-full flex items-center gap-1.5 font-semibold bg-[#DCE6EE] dark:bg-[#263A4C] text-apple-yellow dark:text-[#A8CEF0]">
+                  <FolderIcon size={14} fill="currentColor" className="shrink-0" />
+                  <span className="truncate">{noteFolder.name}</span>
+                </span>
+              )}
+              <span className="shrink-0">{formatEdited(activeNote.updatedAt)}</span>
+            </div>
+            <div className="hidden md:flex pt-2 pb-3 items-center justify-center text-[11px] text-[#6E8092] dark:text-[#8AA0B4] select-none pointer-events-none">
               <span className="font-semibold text-center">
                 {formatEditorDate(activeNote.updatedAt)}
               </span>

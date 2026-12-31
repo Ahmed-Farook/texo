@@ -289,14 +289,15 @@ await run('phone', async () => {
   await lockScreen(p).waitFor();
   await menu();
   ok((await p.getByRole('menuitem', { name: 'Version history' }).count()) === 0, 'not while locked');
-  await p.getByRole('menuitem', { name: 'Share' }).click();
+  await p.keyboard.press('Escape');
+  await p.getByTitle('Share read-only public web link').click();
   await p.waitForTimeout(400);
   await p.screenshot({ path: shots + 'share-locked.png' });
   ok(await sees(p, 'Enter Password'), 'sharing a locked note asks for its password first');
   await p.getByRole('button', { name: 'Cancel' }).click();
   await p.locator('header button').first().click();
   await tab(p, 'Notes');
-  ok(await p.getByText('Locked note', { exact: true }).locator('visible=true').isVisible(), 'the list says it is locked');
+  ok(await p.locator('[data-note-row]').getByText('Locked', { exact: true }).isVisible(), 'the list says it is locked');
 });
 
 await run('new-account', async () => {
