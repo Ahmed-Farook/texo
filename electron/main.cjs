@@ -66,6 +66,9 @@ function createWindow() {
     show: false,
   });
 
+  // Keep the short window title: the page's own title is written for search results
+  mainWindow.on('page-title-updated', (event) => event.preventDefault());
+
   mainWindow.once('ready-to-show', () => {
     if (!startHidden) mainWindow.show();
   });
