@@ -26,7 +26,7 @@ await run('offline', async () => {
   await p.locator('.excalidraw canvas.interactive').first().waitFor({ timeout: 15000 });
   ok(true, 'whiteboards too');
   await p.goto(O + '/s/somecode').catch(() => {});
-  ok((await p.title()) === 'texō', 'and a shared link shows texō, not a browser error');
+  ok((await p.title()) === 'texō Notes: Free Offline Notes App', 'and a shared link shows texō, not a browser error');
 });
 
 /** Stands in for the Mac app, where the owner is recognised (or not) as the test says. */

@@ -9,14 +9,24 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#EFE7D8" />
-    <title>texō</title>
+    <title>texō Notes: Free Offline Notes App</title>
+    <meta name="apple-mobile-web-app-title" content="texō" />
+    <meta name="description" content="Open texō Notes (texo) in your browser. A free, open-source app for notes, checklists and whiteboards that works offline. No account needed." />
+    <link rel="canonical" href="https://texo-notes.vercel.app/" />
+    <meta property="og:site_name" content="texō Notes" />
+    <meta property="og:title" content="texō Notes: Free Offline Notes App" />
+    <meta property="og:description" content="Notes, checklists and whiteboards that work offline. Free and open source, no account needed." />
+    <meta property="og:image" content="https://gettexo.vercel.app/og-image.jpg" />
     <!-- The site name Google shows above the search result -->
     <script type="application/ld+json">
-      { "@context": "https://schema.org", "@type": "WebSite", "name": "texō", "alternateName": ["texo", "texo-notes.vercel.app"], "url": "https://texo-notes.vercel.app/" }
+      { "@context": "https://schema.org", "@type": "WebSite", "name": "texō Notes", "alternateName": ["texō", "texo", "Texo Notes"], "url": "https://texo-notes.vercel.app/" }
     </script>
   </head>
   <body class="overflow-hidden bg-[#EFE7D8] dark:bg-[#101720] text-[#1C2B36] dark:text-[#E8EEF3] antialiased font-sans min-h-[100dvh]">
     <div id="root" class="min-h-screen min-h-[100dvh] h-[100dvh] w-screen overflow-hidden flex flex-col"></div>
+    <noscript>
+      <p>texō Notes is a free, open-source notes app for macOS, Windows, Android and the web. Turn on JavaScript to use it here, or <a href="https://gettexo.vercel.app/">read about texō and download the app</a>.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
