@@ -111,7 +111,8 @@ export const Layout: React.FC = () => {
     e.preventDefault();
     isResizingRef.current = true;
     startXRef.current = e.clientX;
-    startWidthRef.current = notesListWidth;
+    // The list may be narrower than its saved width, to leave room for the note
+    startWidthRef.current = e.currentTarget.previousElementSibling?.getBoundingClientRect().width ?? notesListWidth;
     document.body.style.cursor = 'col-resize';
     document.body.style.userSelect = 'none';
 
@@ -465,8 +466,8 @@ export const Layout: React.FC = () => {
 
       {/* Main Container */}
       <div className="flex flex-1 overflow-hidden relative">
-        {/* Desktop 3-Pane Layout */}
-        <div className="hidden md:flex flex-1 overflow-hidden">
+        {isDesktop && (
+          <>
           {/* Pane 1: Folders / Tags Sidebar */}
           {isSidebarOpen && (
             <FolderList
@@ -492,23 +493,27 @@ export const Layout: React.FC = () => {
             <div className="w-1 h-10 rounded-full group-hover:bg-[#C2B5A1] dark:group-hover:bg-[#4B6075] transition-colors" />
           </div>
 
-          {/* Pane 3: the open note, as a sheet on the page */}
-          <div className="flex flex-1 min-w-0 pr-3 pb-3">
-          {(isDesktop && boardPane) || (
-          <Editor
-            showToolbar={showFormatToolbar}
-            onRegisterToggleChecklist={(fn) => {
-              checklistActionRef.current = fn;
-            }}
-          />
-          )}
-          </div>
-        </div>
+          </>
+        )}
 
-        {/* Mobile / Android Responsive Layout */}
-        <div className="flex md:hidden flex-1 overflow-hidden relative">
-          {mobileView === 'list' ? !isDesktop && (
-            <div className="w-full h-full flex flex-col relative">
+        {/* One editor for both layouts, so zooming from one to the other keeps the selection, undo and drawing mode */}
+        {isDesktop || mobileView === 'editor' ? (
+          <div
+            key="editor"
+            className={isDesktop ? 'flex flex-1 min-w-[min(420px,calc(100%-444px))] pr-3 pb-3' : 'flex-1 min-w-0 h-full flex flex-col'}
+          >
+            {boardPane || (
+              <Editor
+                startDrawing={startDrawing}
+                showToolbar={showFormatToolbar}
+                onRegisterToggleChecklist={(fn) => {
+                  checklistActionRef.current = fn;
+                }}
+              />
+            )}
+          </div>
+        ) : (
+            <div key="list" className="w-full h-full flex flex-col relative">
               <div className="flex-1 min-h-0">
                 {mobilePage === 'folders' ? (
                   <MobileFolders
@@ -553,20 +558,7 @@ export const Layout: React.FC = () => {
                 />
               )}
             </div>
-          ) : (
-            <div className="w-full h-full flex flex-col">
-              {(!isDesktop && boardPane) || (
-              <Editor
-                startDrawing={startDrawing}
-                showToolbar={showFormatToolbar}
-                onRegisterToggleChecklist={(fn) => {
-                  checklistActionRef.current = fn;
-                }}
-              />
-              )}
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Settings */}

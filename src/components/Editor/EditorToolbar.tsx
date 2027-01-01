@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Editor } from '@tiptap/react';
 import { HighlighterIcon, PenIcon } from '../Drawing/DrawingIcons';
@@ -28,10 +28,15 @@ import {
   Trash2,
   Table as TableIcon,
   ImagePlus,
+  MoreHorizontal,
 } from 'lucide-react';
 import { triggerHaptic } from '../../utils/haptics';
 import { toggleUnifiedCodeBlock } from '../../utils/editorCommands';
 import { compressImageFile } from '../../utils/imageCompressor';
+import { useIsDesktop } from '../../utils/screen';
+import { useCloseOnBack } from '../../utils/backButton';
+import { ToolbarMenu } from './ToolbarMenu';
+import { Placement, placeNear } from './toolbarPlacement';
 import type { DrawingToolType } from '../Drawing/InNoteCanvas';
 
 const PRESET_COLORS = [
@@ -62,6 +67,34 @@ const ERASER_SIZES = [
 ];
 
 export type DrawingTool = DrawingToolType;
+
+/** A button of the bar. Those that don't fit move to the More tools menu. */
+export interface ToolbarTool {
+  id: string;
+  title: string;
+  /** What the menu calls it */
+  label: string;
+  icon?: React.ReactNode;
+  /** Shown in the bar instead of an icon */
+  text?: string;
+  group: number;
+  active?: boolean;
+  disabled?: boolean;
+  danger?: boolean;
+  run: () => void;
+}
+
+/** What stays in the bar the longest as it gets narrower, most important first */
+const KEEP_ORDER = [
+  'undo', 'redo', 'addRow', 'addColumn', 'deleteRow', 'deleteColumn', 'deleteTable',
+  'bold', 'checklist', 'bullets', 'photo', 'link', 'italic', 'h1', 'h2', 'insertTable', 'underline',
+  'numbers', 'h3', 'highlight', 'strike', 'quote', 'code', 'divider',
+  'lasso', 'clear', 'stylus',
+];
+/** Phones show these first, before the ones you swipe to */
+const PHONE_FIRST = ['bold', 'checklist', 'bullets', 'photo'];
+const GAP = 2;
+const DIVIDER_WIDTH = 5;
 
 interface EditorToolbarProps {
   editor: Editor | null;
@@ -125,37 +158,38 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   const eraserButtonRef = useRef<HTMLButtonElement>(null);
   const penPopoverRef = useRef<HTMLDivElement>(null);
   const eraserPopoverRef = useRef<HTMLDivElement>(null);
-  const [penPos, setPenPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
-  const [eraserPos, setEraserPos] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
+  const [penPos, setPenPos] = useState<Placement | null>(null);
+  const [eraserPos, setEraserPos] = useState<Placement | null>(null);
   const toolbarScrollRef = useRef<HTMLDivElement>(null);
   const prevIsTableRef = useRef(false);
   const imageInputRef = useRef<HTMLInputElement>(null);
 
+  // The bar's own room, and the tools that didn't fit in it
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const [space, setSpace] = useState(0);
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [isMoreOpen, setIsMoreOpen] = useState(false);
+  const closeMore = useCallback(() => setIsMoreOpen(false), []);
+  const isDesktop = useIsDesktop();
+  // Fingers swipe the phone's bar; a mouse can't
+  const canSwipe = !isDesktop && window.matchMedia('(pointer: coarse)').matches;
+  const isShown = Boolean(editor && isVisible);
+  const isInTable = !isPenMode && Boolean(editor?.isActive('table'));
+
   const updatePenPosition = () => {
-    const rect = penButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const isBottomToolbar = rect.top > window.innerHeight / 2;
-    const popoverWidth = 288;
-    const left = Math.max(10, Math.min(rect.left, window.innerWidth - popoverWidth - 10));
-    if (isBottomToolbar) {
-      setPenPos({ bottom: Math.max(8, window.innerHeight - rect.top + 8), left });
-    } else {
-      setPenPos({ top: Math.max(8, rect.bottom + 8), left });
-    }
+    if (penButtonRef.current) setPenPos(placeNear(penButtonRef.current, 288, 270));
   };
 
   const updateEraserPosition = () => {
-    const rect = eraserButtonRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const isBottomToolbar = rect.top > window.innerHeight / 2;
-    const popoverWidth = 256;
-    const left = Math.max(10, Math.min(rect.left, window.innerWidth - popoverWidth - 10));
-    if (isBottomToolbar) {
-      setEraserPos({ bottom: Math.max(8, window.innerHeight - rect.top + 8), left });
-    } else {
-      setEraserPos({ top: Math.max(8, rect.bottom + 8), left });
-    }
+    if (eraserButtonRef.current) setEraserPos(placeNear(eraserButtonRef.current, 256, 230));
   };
+
+  const closePopovers = () => {
+    setShowPenPopover(false);
+    setShowEraserPopover(false);
+  };
+  useCloseOnBack(showPenPopover || showEraserPopover, closePopovers);
 
   const togglePenPopover = (e?: React.MouseEvent) => {
     if (e) {
@@ -233,12 +267,23 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
       setShowEraserPopover(false);
     };
 
+    // Escape closes the options, not the note under them
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setShowPenPopover(false);
+      setShowEraserPopover(false);
+    };
+
+    window.addEventListener('keydown', handleEscape, true);
     document.addEventListener('mousedown', handleClickOutside, true);
     document.addEventListener('touchstart', handleClickOutside, true);
     window.addEventListener('scroll', handleScrollOrResize, true);
     window.addEventListener('resize', handleScrollOrResize);
 
     return () => {
+      window.removeEventListener('keydown', handleEscape, true);
       document.removeEventListener('mousedown', handleClickOutside, true);
       document.removeEventListener('touchstart', handleClickOutside, true);
       window.removeEventListener('scroll', handleScrollOrResize, true);
@@ -246,25 +291,60 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
     };
   }, [showPenPopover, showEraserPopover]);
 
-  // When cursor enters a table, smoothly scroll toolbar to end so table controls are instantly visible
+  // On a phone, swipe to the table's own tools when the cursor enters a table
   useEffect(() => {
-    const isTable = Boolean(editor?.isActive('table'));
-    if (isTable && !prevIsTableRef.current) {
-      if (toolbarScrollRef.current) {
-        toolbarScrollRef.current.scrollTo({
-          left: toolbarScrollRef.current.scrollWidth,
-          behavior: 'smooth',
-        });
-      }
+    if (isInTable && !prevIsTableRef.current && canSwipe) {
+      toolbarScrollRef.current?.scrollTo({ left: toolbarScrollRef.current.scrollWidth, behavior: 'smooth' });
     }
-    prevIsTableRef.current = isTable;
-  }, [editor?.isActive('table')]);
+    prevIsTableRef.current = isInTable;
+  }, [isInTable, canSwipe]);
+
+  // The editor around the bar decides how much room there is, so the sidebar and the notes list count too
+  useLayoutEffect(() => {
+    const bar = toolbarScrollRef.current;
+    const pane = wrapperRef.current?.parentElement;
+    if (!isShown || !bar || !pane) return;
+    const measure = () => setSpace(isDesktop ? pane.clientWidth - 24 - 12 : bar.clientWidth - 24);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, [isShown, isDesktop]);
+
+  const showLabels = isDesktop ? space >= 620 : window.innerWidth >= 640 && canSwipe;
+
+  // Tools that don't fit stay in the page, invisible, so their widths are always known
+  useLayoutEffect(() => {
+    const bar = toolbarScrollRef.current;
+    if (!isShown || !bar || !space) return;
+    let hidden: string[] = [];
+    if (!canSwipe) {
+      const width = (el: Element) => (el as HTMLElement).offsetWidth;
+      const fixed = [...bar.querySelectorAll('[data-fixed]')].map(width).filter(Boolean);
+      const all = [...bar.querySelectorAll<HTMLElement>('[data-tool]')].map((el) => ({
+        id: el.dataset.tool!,
+        group: el.dataset.group!,
+        width: width(el),
+      }));
+      const more = moreButtonRef.current ? width(moreButtonRef.current) : 0;
+      const needed = (shown: typeof all, withMore: boolean) => {
+        const parts = [...fixed, ...shown.map((t) => t.width), ...(withMore ? [more] : [])];
+        const dividers = isDesktop ? new Set(shown.map((t) => t.group)).size + 1 : 0;
+        return parts.reduce((sum, w) => sum + w + GAP, 0) + dividers * (DIVIDER_WIDTH + GAP);
+      };
+      let shown = all;
+      const leaving = [...all].sort((a, b) => KEEP_ORDER.indexOf(b.id) - KEEP_ORDER.indexOf(a.id));
+      while (shown.length && needed(shown, shown !== all) > space) {
+        const next = leaving.shift()!;
+        shown = shown.filter((t) => t !== next);
+      }
+      hidden = all.filter((t) => !shown.includes(t)).map((t) => t.id);
+    }
+    setHiddenIds((prev) => (prev.join() === hidden.join() ? prev : hidden));
+    if (!hidden.length) setIsMoreOpen(false);
+  }, [isShown, space, isDesktop, canSwipe, showLabels, isPenMode, isInTable, activeDrawingTool]);
 
   if (!editor || !isVisible) return null;
-
-  const runCommand = (cmd: () => void) => {
-    cmd();
-  };
 
   const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -309,18 +389,122 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
     triggerHaptic();
     setShowPenPopover(false);
     setShowEraserPopover(false);
+    setIsMoreOpen(false);
     onTogglePenMode(on);
+  };
+
+  const chain = () => editor.chain().focus();
+  const typeTools: ToolbarTool[] = [
+    { id: 'h1', group: 1, title: 'Title (H1)', label: 'Title', icon: <Heading1 size={15} />, active: editor.isActive('heading', { level: 1 }), run: () => chain().toggleHeading({ level: 1 }).run() },
+    { id: 'h2', group: 1, title: 'Heading (H2)', label: 'Heading', icon: <Heading2 size={15} />, active: editor.isActive('heading', { level: 2 }), run: () => chain().toggleHeading({ level: 2 }).run() },
+    { id: 'h3', group: 1, title: 'Subheading (H3)', label: 'Subheading', icon: <Heading3 size={15} />, active: editor.isActive('heading', { level: 3 }), run: () => chain().toggleHeading({ level: 3 }).run() },
+    { id: 'bold', group: 2, title: 'Bold', label: 'Bold', icon: <Bold size={15} />, active: editor.isActive('bold'), run: () => chain().toggleBold().run() },
+    { id: 'italic', group: 2, title: 'Italic', label: 'Italic', icon: <Italic size={15} />, active: editor.isActive('italic'), run: () => chain().toggleItalic().run() },
+    { id: 'underline', group: 2, title: 'Underline', label: 'Underline', icon: <UnderlineIcon size={15} />, active: editor.isActive('underline'), run: () => chain().toggleUnderline().run() },
+    { id: 'strike', group: 2, title: 'Strikethrough', label: 'Strikethrough', icon: <Strikethrough size={15} />, active: editor.isActive('strike'), run: () => chain().toggleStrike().run() },
+    { id: 'highlight', group: 2, title: 'Highlight Text', label: 'Highlight', icon: <TextHighlightIcon size={15} />, active: editor.isActive('highlight'), run: () => chain().toggleHighlight().run() },
+    { id: 'link', group: 2, title: editor.isActive('link') ? 'Edit Link' : 'Add Link', label: editor.isActive('link') ? 'Edit link' : 'Add link', icon: <LinkIcon size={15} />, active: editor.isActive('link'), run: onEditLink },
+    { id: 'checklist', group: 3, title: 'Checklist', label: 'Checklist', icon: <CheckSquare size={15} />, active: editor.isActive('taskList'), run: () => chain().toggleTaskList().run() },
+    { id: 'bullets', group: 3, title: 'Bullet List', label: 'Bullet list', icon: <List size={15} />, active: editor.isActive('bulletList'), run: () => chain().toggleBulletList().run() },
+    { id: 'numbers', group: 3, title: 'Numbered List', label: 'Numbered list', icon: <ListOrdered size={15} />, active: editor.isActive('orderedList'), run: () => chain().toggleOrderedList().run() },
+    { id: 'quote', group: 4, title: 'Blockquote', label: 'Quote', icon: <Quote size={15} />, active: editor.isActive('blockquote'), run: () => chain().toggleBlockquote().run() },
+    { id: 'code', group: 4, title: 'Code Block', label: 'Code block', icon: <Code size={15} />, active: editor.isActive('codeBlock'), run: () => toggleUnifiedCodeBlock(editor) },
+    { id: 'divider', group: 4, title: 'Horizontal Divider', label: 'Divider line', icon: <Minus size={15} />, run: () => chain().setHorizontalRule().run() },
+    { id: 'photo', group: 5, title: 'Add Photo / Image', label: 'Add photo', icon: <ImagePlus size={15} />, run: () => imageInputRef.current?.click() },
+    ...(isInTable
+      ? [
+          { id: 'deleteTable', group: 5, title: 'Delete Table', label: 'Delete table', icon: <TableIcon size={15} />, active: true, run: () => chain().deleteTable().run() },
+          { id: 'addRow', group: 6, title: 'Add Row Below', label: 'Add row below', text: '+ Row', run: () => chain().addRowAfter().run() },
+          { id: 'deleteRow', group: 6, title: 'Delete Row', label: 'Delete row', text: '- Row', danger: true, run: () => chain().deleteRow().run() },
+          { id: 'addColumn', group: 6, title: 'Add Column Right', label: 'Add column right', text: '+ Col', run: () => chain().addColumnAfter().run() },
+          { id: 'deleteColumn', group: 6, title: 'Delete Column', label: 'Delete column', text: '- Col', danger: true, run: () => chain().deleteColumn().run() },
+        ]
+      : [{ id: 'insertTable', group: 5, title: 'Insert Table (3x3)', label: 'Insert table', icon: <TableIcon size={15} />, run: () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() }]),
+  ];
+  const drawTools: ToolbarTool[] = [
+    { id: 'lasso', group: 1, title: 'Lasso Select (Move, Resize, or Delete Portion of Drawing)', label: 'Select', icon: <Lasso size={14} />, active: activeDrawingTool === 'lasso', run: () => onChangeDrawingTool('lasso') },
+    { id: 'stylus', group: 1, title: stylusOnly ? 'Stylus-Only Mode ON (Hand drawing blocked)' : 'Finger Drawing ON (Tap to lock to S-Pen / Apple Pencil only)', label: 'Stylus Only', icon: <Hand size={14} />, active: stylusOnly, run: onToggleStylusOnly },
+    { id: 'clear', group: 1, title: 'Clear All Drawings', label: 'Clear All', icon: <Trash2 size={14} />, danger: true, disabled: !hasDrawings, run: onDrawingClear },
+  ];
+  const historyTools: ToolbarTool[] = [
+    { id: 'undo', group: 0, title: 'Undo', label: 'Undo', icon: <Undo2 size={15} />, disabled: isPenMode ? !canDrawingUndo : !editor.can().undo(), run: () => (isPenMode ? onDrawingUndo() : chain().undo().run()) },
+    { id: 'redo', group: 0, title: 'Redo', label: 'Redo', icon: <Redo2 size={15} />, disabled: isPenMode ? !canDrawingRedo : !editor.can().redo(), run: () => (isPenMode ? onDrawingRedo() : chain().redo().run()) },
+  ];
+  const ownTools = isPenMode ? drawTools : typeTools;
+  const hiddenTools = [...historyTools, ...ownTools].filter((tool) => hiddenIds.includes(tool.id));
+
+  const runTool = (tool: ToolbarTool) => {
+    triggerHaptic();
+    closePopovers();
+    setIsMoreOpen(false);
+    tool.run();
+  };
+
+  const toolClass = (tool: ToolbarTool) => {
+    if (tool.group === 0) {
+      return 'p-1.5 rounded-full shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none phone:-order-2';
+    }
+    const color = tool.danger
+      ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none'
+      : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]';
+    if (isPenMode) {
+      return `flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-colors shrink-0 outline-none ${
+        tool.active ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white' : color
+      }`;
+    }
+    if (tool.text) {
+      return `px-2 h-7 rounded-full shrink-0 whitespace-nowrap text-[11px] font-semibold transition-colors outline-none ${
+        tool.danger ? color : 'text-[#213A50] dark:text-[#A8CEF0] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
+      }`;
+    }
+    return `${getBtnClass(Boolean(tool.active))} ${PHONE_FIRST.includes(tool.id) ? 'phone:-order-1' : ''}`;
+  };
+
+  const divider = (key: React.Key) => (
+    <div key={key} className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
+  );
+
+  const renderTools = (tools: ToolbarTool[], dividers = true) => {
+    let lastGroup: number | null = null;
+    return tools.flatMap((tool) => {
+      const isHidden = hiddenIds.includes(tool.id);
+      const button = (
+        <button
+          key={tool.id}
+          type="button"
+          data-tool={tool.id}
+          data-group={tool.group}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => runTool(tool)}
+          disabled={tool.disabled}
+          title={tool.title}
+          aria-label={tool.title}
+          aria-hidden={isHidden || undefined}
+          className={`${toolClass(tool)} ${isHidden ? 'absolute left-0 top-0 invisible' : ''}`}
+        >
+          {tool.icon}
+          {tool.text}
+          {isPenMode && showLabels && tool.group > 0 && <span>{tool.label}</span>}
+        </button>
+      );
+      if (isHidden) return [button];
+      const needsDivider = dividers && tool.group !== lastGroup;
+      lastGroup = tool.group;
+      return needsDivider ? [divider(`line-${tool.group}`), button] : [button];
+    });
   };
 
   return (
     // Phones: a rounded bar under the note, with Draw beside it. It takes its own room, so it never covers what you type.
-    <div className="md:contents order-last shrink-0 relative z-30 px-3.5 pt-1.5 pb-3 flex items-center gap-2.5 select-none">
+    <div ref={wrapperRef} className="md:contents order-last shrink-0 relative z-30 px-3.5 pt-1.5 pb-3 flex items-center gap-2.5 select-none">
     <div
       ref={toolbarScrollRef}
-      className="flex flex-nowrap items-center gap-0.5 md:h-11 md:px-1.5 md:mt-3 md:self-center md:max-w-[calc(100%-24px)] md:rounded-full bg-kyoto-page dark:bg-kyoto-lineDark z-30 select-none text-xs shrink-0 overflow-x-auto no-scrollbar md:order-first phone:flex-1 phone:min-w-0 phone:h-[56px] phone:px-3 phone:gap-0.5 phone:rounded-full phone:shadow-[0_6px_18px_rgba(60,45,20,0.12)] phone:[&_button]:min-w-[42px] phone:[&_button]:h-[42px] phone:[&_button]:justify-center phone:[&_button]:flex phone:[&_button]:items-center phone:[&_button]:rounded-full phone:[&_svg]:w-5 phone:[&_svg]:h-5"
+      role="group"
+      aria-label="Note tools"
+      className={`${canSwipe ? 'overflow-x-auto' : 'overflow-hidden'} relative flex flex-nowrap items-center gap-0.5 md:h-11 md:px-1.5 md:mt-3 md:self-center md:max-w-[calc(100%-24px)] md:rounded-full bg-kyoto-page dark:bg-kyoto-lineDark z-30 select-none text-xs shrink-0 no-scrollbar md:order-first phone:flex-1 phone:min-w-0 phone:h-[56px] phone:px-3 phone:gap-0.5 phone:rounded-full phone:shadow-[0_6px_18px_rgba(60,45,20,0.12)] phone:[&_button]:min-w-[42px] phone:[&_button]:h-[42px] phone:[&_button]:justify-center phone:[&_button]:flex phone:[&_button]:items-center phone:[&_button]:rounded-full phone:[&_svg]:w-5 phone:[&_svg]:h-5`}
     >
       {/* 1. Mode Switcher: Type vs Draw */}
-      <div className="phone:hidden flex items-center bg-[#E2D8C6] dark:bg-[#1B2632] rounded-full p-0.5 shrink-0">
+      <div data-fixed className="phone:hidden flex items-center bg-[#E2D8C6] dark:bg-[#1B2632] rounded-full p-0.5 shrink-0">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
@@ -354,46 +538,14 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         </button>
       </div>
 
-      <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
-
-      {/* 2. Undo & Redo (Positioned immediately after Type & Draw) */}
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          triggerHaptic();
-          if (isPenMode) onDrawingUndo();
-          else editor.chain().focus().undo().run();
-        }}
-        disabled={isPenMode ? !canDrawingUndo : !editor.can().undo()}
-        title="Undo"
-        className="p-1.5 rounded-full shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
-      >
-        <Undo2 size={15} />
-      </button>
-
-      <button
-        type="button"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          triggerHaptic();
-          if (isPenMode) onDrawingRedo();
-          else editor.chain().focus().redo().run();
-        }}
-        disabled={isPenMode ? !canDrawingRedo : !editor.can().redo()}
-        title="Redo"
-        className="p-1.5 rounded-full shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
-      >
-        <Redo2 size={15} />
-      </button>
-
-      <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
+      {renderTools(historyTools)}
 
       {/* 3. DRAWING MODE TOOLS (Samsung Notes Style with Double-Tap / 2nd-Click Popovers) */}
       {isPenMode ? (
         <>
+          {divider('pens')}
           {/* Pen Button (Click to select, click again for color & thickness options) */}
-          <div className="relative shrink-0">
+          <div data-fixed className="relative shrink-0">
             <button
               ref={penButtonRef}
               type="button"
@@ -406,9 +558,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               }`}
             >
               {activeDrawingTool === 'highlighter' ? <HighlighterIcon size={18} /> : <PenIcon size={18} />}
-              <span className="hidden sm:inline">
-                {activeDrawingTool === 'highlighter' ? 'Highlighter' : 'Pen'}
-              </span>
+              {showLabels && <span>{activeDrawingTool === 'highlighter' ? 'Highlighter' : 'Pen'}</span>}
               <div
                 className="w-3.5 h-3.5 rounded-full border border-black/20 dark:border-white/40 phone:border-white/70 shadow-xs shrink-0 ml-0.5"
                 style={{ backgroundColor: currentToolColor }}
@@ -424,12 +574,11 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   position: 'fixed',
-                  ...(penPos.bottom !== undefined ? { bottom: `${penPos.bottom}px` } : { top: `${penPos.top}px` }),
-                  left: `${penPos.left}px`,
+                  ...penPos,
                   zIndex: 9999999,
                   pointerEvents: 'auto',
                 }}
-                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] shadow-xl p-3.5 text-xs w-72 select-none"
+                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] overflow-y-auto shadow-xl p-3.5 text-xs w-72 select-none"
               >
                 <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-2">
                   Drawing Tool
@@ -548,7 +697,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           </div>
 
           {/* Eraser Button (Classic Eraser Icon; click to select, click again for Area vs Stroke & size) */}
-          <div className="relative shrink-0">
+          <div data-fixed className="relative shrink-0">
             <button
               ref={eraserButtonRef}
               type="button"
@@ -561,9 +710,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               }`}
             >
               <Eraser size={14} />
-              <span className="hidden sm:inline">
-                {activeDrawingTool === 'stroke_eraser' ? 'Stroke Eraser' : 'Eraser'}
-              </span>
+              {showLabels && <span>{activeDrawingTool === 'stroke_eraser' ? 'Stroke Eraser' : 'Eraser'}</span>}
             </button>
 
             {/* Eraser Options Popover */}
@@ -575,12 +722,11 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   position: 'fixed',
-                  ...(eraserPos.bottom !== undefined ? { bottom: `${eraserPos.bottom}px` } : { top: `${eraserPos.top}px` }),
-                  left: `${eraserPos.left}px`,
+                  ...eraserPos,
                   zIndex: 9999999,
                   pointerEvents: 'auto',
                 }}
-                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] shadow-xl p-3.5 text-xs w-64 select-none"
+                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] overflow-y-auto shadow-xl p-3.5 text-xs w-64 select-none"
               >
                 <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-2">
                   Eraser Type
@@ -669,325 +815,36 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             )}
           </div>
 
-          {/* Lasso / Selection Tool */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.preventDefault();
-              triggerHaptic();
-              setShowPenPopover(false);
-              setShowEraserPopover(false);
-              onChangeDrawingTool('lasso');
-            }}
-            title="Lasso Select (Move, Resize, or Delete Portion of Drawing)"
-            className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-all shrink-0 outline-none focus:outline-none ${
-              activeDrawingTool === 'lasso'
-                ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white shadow-xs'
-                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
-            }`}
-          >
-            <Lasso size={14} />
-            <span className="hidden sm:inline">Select</span>
-          </button>
-
-          {/* Stylus-Only / Palm Rejection Lock Toggle */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={(e) => {
-              e.preventDefault();
-              triggerHaptic();
-              onToggleStylusOnly();
-            }}
-            title={
-              stylusOnly
-                ? 'Stylus-Only Mode ON (Hand drawing blocked)'
-                : 'Finger Drawing ON (Tap to lock to S-Pen / Apple Pencil only)'
-            }
-            className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-all shrink-0 outline-none focus:outline-none ${
-              stylusOnly
-                ? 'bg-[#213A50] dark:bg-[#2C4A68] text-white shadow-xs'
-                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
-            }`}
-          >
-            <Hand size={14} />
-            <span className="hidden sm:inline">Stylus Only</span>
-          </button>
-
-          {/* Clear every drawing in the note */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              triggerHaptic();
-              setShowPenPopover(false);
-              setShowEraserPopover(false);
-              onDrawingClear();
-            }}
-            disabled={!hasDrawings}
-            title="Clear All Drawings"
-            aria-label="Clear All Drawings"
-            className="flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-colors shrink-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none outline-none focus:outline-none"
-          >
-            <Trash2 size={14} />
-            <span className="hidden sm:inline">Clear All</span>
-          </button>
+          {renderTools(drawTools, false)}
         </>
       ) : (
         /* 4. TYPE MODE RICH TEXT TOOLS */
-        <>
-          {/* Headings */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
-            title="Title (H1)"
-            className={getBtnClass(editor.isActive('heading', { level: 1 }))}
-          >
-            <Heading1 size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
-            title="Heading (H2)"
-            className={getBtnClass(editor.isActive('heading', { level: 2 }))}
-          >
-            <Heading2 size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleHeading({ level: 3 }).run())}
-            title="Subheading (H3)"
-            className={getBtnClass(editor.isActive('heading', { level: 3 }))}
-          >
-            <Heading3 size={15} />
-          </button>
-
-          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
-
-          {/* Basic Formatting */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleBold().run())}
-            title="Bold"
-            className={`${getBtnClass(editor.isActive('bold'))} phone:-order-1`}
-          >
-            <Bold size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleItalic().run())}
-            title="Italic"
-            className={getBtnClass(editor.isActive('italic'))}
-          >
-            <Italic size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleUnderline().run())}
-            title="Underline"
-            className={getBtnClass(editor.isActive('underline'))}
-          >
-            <UnderlineIcon size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleStrike().run())}
-            title="Strikethrough"
-            className={getBtnClass(editor.isActive('strike'))}
-          >
-            <Strikethrough size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleHighlight().run())}
-            title="Highlight Text"
-            className={getBtnClass(editor.isActive('highlight'))}
-          >
-            <TextHighlightIcon size={15} />
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onEditLink}
-            title={editor.isActive('link') ? 'Edit Link' : 'Add Link'}
-            className={getBtnClass(editor.isActive('link'))}
-          >
-            <LinkIcon size={15} />
-          </button>
-
-          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
-
-          {/* Lists */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleTaskList().run())}
-            title="Checklist"
-            className={`${getBtnClass(editor.isActive('taskList'))} phone:-order-1`}
-          >
-            <CheckSquare size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleBulletList().run())}
-            title="Bullet List"
-            className={`${getBtnClass(editor.isActive('bulletList'))} phone:-order-1`}
-          >
-            <List size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleOrderedList().run())}
-            title="Numbered List"
-            className={getBtnClass(editor.isActive('orderedList'))}
-          >
-            <ListOrdered size={15} />
-          </button>
-
-          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
-
-          {/* Quotes & Code & Divider */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().toggleBlockquote().run())}
-            title="Blockquote"
-            className={getBtnClass(editor.isActive('blockquote'))}
-          >
-            <Quote size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => toggleUnifiedCodeBlock(editor))}
-            title="Code Block"
-            className={getBtnClass(editor.isActive('codeBlock'))}
-          >
-            <Code size={15} />
-          </button>
-
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => runCommand(() => editor.chain().focus().setHorizontalRule().run())}
-            title="Horizontal Divider"
-            className="p-1.5 rounded-full shrink-0 text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
-          >
-            <Minus size={15} />
-          </button>
-
-          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
-
-          {/* Photo / Image Insertion */}
-          <input
-            type="file"
-            ref={imageInputRef}
-            accept="image/*"
-            className="hidden"
-            onChange={handleImageFileChange}
-          />
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              triggerHaptic();
-              imageInputRef.current?.click();
-            }}
-            title="Add Photo / Image"
-            className="phone:-order-1 flex items-center space-x-1 p-1.5 rounded-full shrink-0 text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
-          >
-            <ImagePlus size={15} />
-            
-          </button>
-
-          {/* Table Insertion & Management */}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              triggerHaptic();
-              if (editor.isActive('table')) {
-                editor.chain().focus().deleteTable().run();
-              } else {
-                editor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
-              }
-            }}
-            title={editor.isActive('table') ? 'Delete Table' : 'Insert Table (3x3)'}
-            className={`flex items-center space-x-1 p-1.5 rounded-full shrink-0 transition-colors outline-none focus:outline-none ${
-              editor.isActive('table')
-                ? 'bg-kyoto-card dark:bg-[#3A4D60] text-[#213A50] dark:text-[#A8CEF0] font-bold'
-                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3]'
-            }`}
-          >
-            <TableIcon size={15} />
-            
-          </button>
-
-          {/* Contextual Table Controls (visible whenever cursor is inside a table) */}
-          {editor.isActive('table') && (
-            <div className="flex items-center space-x-1 bg-kyoto-card dark:bg-[#1B2632] px-1.5 py-0.5 rounded-full shrink-0 animate-in fade-in duration-150">
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => runCommand(() => editor.chain().focus().addRowAfter().run())}
-                title="Add Row Below"
-                className="px-2 py-1 rounded text-[11px] font-semibold text-[#213A50] dark:text-[#7EAAD0] hover:bg-[#EBE2D3] dark:hover:bg-[#263747]"
-              >
-                + Row
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => runCommand(() => editor.chain().focus().deleteRow().run())}
-                title="Delete Row"
-                className="px-2 py-1 rounded text-[11px] font-semibold text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-              >
-                - Row
-              </button>
-              <div className="h-3 w-px bg-[#DFD3C0] dark:bg-[#263747] mx-0.5" />
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => runCommand(() => editor.chain().focus().addColumnAfter().run())}
-                title="Add Column Right"
-                className="px-2 py-1 rounded text-[11px] font-semibold text-[#213A50] dark:text-[#7EAAD0] hover:bg-[#EBE2D3] dark:hover:bg-[#263747]"
-              >
-                + Col
-              </button>
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => runCommand(() => editor.chain().focus().deleteColumn().run())}
-                title="Delete Column"
-                className="px-2 py-1 rounded text-[11px] font-semibold text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
-              >
-                - Col
-              </button>
-            </div>
-          )}
-        </>
+        renderTools(typeTools)
       )}
+
+      {/* 5. Everything that didn't fit */}
+      <button
+        ref={moreButtonRef}
+        type="button"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          closePopovers();
+          setIsMoreOpen((open) => !open);
+        }}
+        title="More tools"
+        aria-label="More tools"
+        aria-haspopup="menu"
+        aria-expanded={isMoreOpen}
+        aria-hidden={!hiddenTools.length || undefined}
+        className={`${getBtnClass(isMoreOpen)} ${hiddenTools.length ? '' : 'absolute left-0 top-0 invisible'}`}
+      >
+        <MoreHorizontal size={15} />
+      </button>
+      <input type="file" ref={imageInputRef} accept="image/*" className="hidden" onChange={handleImageFileChange} />
     </div>
+      {isMoreOpen && moreButtonRef.current && hiddenTools.length > 0 && (
+        <ToolbarMenu anchor={moreButtonRef.current} tools={hiddenTools} onRun={runTool} onClose={closeMore} />
+      )}
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}

@@ -238,7 +238,7 @@ export const NotesList: React.FC<NotesListProps> = ({
   return (
     <section
       style={width ? { width: `${width}px` } : undefined}
-      className={`w-full ${width ? '' : 'md:w-72'} bg-kyoto-page dark:bg-kyoto-pageDark h-full flex flex-col select-none shrink-0 relative animate-list-enter md:animate-none`}
+      className={`w-full ${width ? 'min-w-[220px] shrink' : 'md:w-72 shrink-0'} bg-kyoto-page dark:bg-kyoto-pageDark h-full flex flex-col select-none relative animate-list-enter md:animate-none`}
     >
       {/* Top Header: Selection Header vs Normal Folder Selector Pill */}
       {isSelectionMode ? (

@@ -213,8 +213,8 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         </div>
       </div>
 
-      {/* Center Brand Logo & Name (Desktop & Web only - untouched on mobile) */}
-      <div className="hidden md:flex absolute left-1/2 -translate-x-1/2 items-center space-x-2 select-none [app-region:drag] pointer-events-none">
+      {/* Logo and name on computers. In a narrow window they sit in the gap, clear of the buttons. */}
+      <div className="hidden md:flex lg:absolute lg:left-1/2 lg:-translate-x-1/2 items-center space-x-2 select-none [app-region:drag] pointer-events-none">
         <TexoMark size={20} />
         <span className="font-bold text-sm tracking-tight text-[#1C2B36] dark:text-[#E8EEF3]">
           texō

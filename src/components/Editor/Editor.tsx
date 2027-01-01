@@ -858,8 +858,6 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     const handleKeyDown = (e: KeyboardEvent) => {
       const action = getHistoryShortcut(e);
       if (!action) return;
-      // The desktop and mobile layouts each mount an editor; only the visible one responds
-      if (!editorScrollContainerRef.current?.offsetParent) return;
       const target = e.target;
       if (
         target instanceof HTMLElement &&
@@ -1824,7 +1822,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
       ) : (
         <div
           ref={editorScrollContainerRef}
-          className="flex-1 overflow-y-auto px-5 md:px-[51px] py-3 pb-24 md:pb-8 cursor-text select-text"
+          className="flex-1 min-h-0 overflow-y-auto px-5 md:px-[51px] cursor-text select-text"
           onMouseDown={handleContainerMouseDown}
           onMouseMove={handleContainerMouseMove}
           onClickCapture={handleLinkClick}
@@ -1897,7 +1895,8 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
             }
           }}
         >
-          <div className="max-w-3xl mx-auto">
+          {/* The space above and below is in here, so it can't push the phone's toolbar off a short screen */}
+          <div className="max-w-3xl mx-auto pt-3 pb-24 md:pb-8">
             {/* Note Date Header: scrolls away with note content */}
             <div className="pt-3 pb-3 flex items-center gap-2.5 min-w-0 text-[13px] text-kyoto-muted dark:text-kyoto-mutedDark select-none pointer-events-none">
               {noteFolder && (

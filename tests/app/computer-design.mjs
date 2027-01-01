@@ -90,11 +90,11 @@ await run('toolbar', async () => {
     const p = await open([note('a', 'Some note', 0)], { viewport: { width, height: 800 } });
     await title(p, 'Some note').click();
     await wait(p);
-    const bar = await p.getByTitle(/^Insert Table/).locator('visible=true').first().evaluate((e) => {
-      const b = e.parentElement;
-      return { fits: b.scrollWidth <= b.clientWidth, scrolls: getComputedStyle(b).overflowX };
-    });
-    ok(width < 1280 ? bar.scrolls === 'auto' : bar.fits, width < 1280 ? 'a narrow window scrolls the tools' : 'every tool fits at 1280');
+    const bar = p.getByRole('group', { name: 'Note tools' });
+    const all = (await bar.locator('[data-tool]').locator('visible=true').count()) === (await bar.locator('[data-tool]').count());
+    const more = await bar.getByRole('button', { name: 'More tools' }).isVisible();
+    ok(width < 1280 ? more && !all : all && !more, width < 1280 ? 'a narrow window has More tools' : 'every tool fits at 1280');
+    ok(await bar.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), 'the bar itself is not cut off');
     ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'nothing runs off the page');
     await p.context().close();
   }
