@@ -17,7 +17,8 @@ import TableHeader from '@tiptap/extension-table-header';
 import { RotateCcw, Trash2, Search, ChevronUp, ChevronDown, X, Plus, Edit3, Lock, Eye, EyeOff, Fingerprint, BookmarkPlus, Folder as FolderIcon } from 'lucide-react';
 
 import { useNotes } from '../../store/NotesContext';
-import { formatEdited, formatEditorDate } from '../../utils/dateUtils';
+import { CurrentChecklist } from '../Mobile/CurrentChecklist';
+import { formatEdited } from '../../utils/dateUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { isTouchDevice } from '../../utils/device';
 import { getHistoryShortcut } from '../../utils/historyShortcut';
@@ -597,6 +598,10 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
     sharedPreviewNote,
     saveSharedPreviewToNotes,
     dismissSharedPreview,
+    selectedFolderId,
+    isSelectionMode,
+    pinnedNotes,
+    unpinnedNotes,
   } = useNotes();
 
   const isSharedPreview = Boolean(sharedPreviewNote && activeNote?.id === sharedPreviewNote.id);
@@ -1548,14 +1553,25 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   }, [editor, activeNote?.id, activeNote?.isTrash, isPenMode, isChecklistFile]);
 
   if (!activeNote) {
+    const emptyKind = selectedFolderId === 'checklists' ? 'checklist' : selectedFolderId === 'whiteboards' ? 'whiteboard' : 'note';
+    const currentList =
+      selectedFolderId === 'checklists' && !searchQuery.trim() && !isSelectionMode
+        ? [...pinnedNotes, ...unpinnedNotes].find((n) => !n.isLocked)
+        : undefined;
     return (
-      <div className="flex-1 apple-paper-bg flex flex-col items-center justify-center text-[#6E7E8E] dark:text-[#8AA0B4] select-none p-6 text-center">
-        <p className="text-sm mb-3">Select a note or create a new one</p>
+      <div className="flex-1 apple-paper-bg md:rounded-[26px] overflow-y-auto flex flex-col items-center justify-center text-kyoto-muted dark:text-kyoto-mutedDark select-none p-6 text-center">
+        {/* Checklists: the list in use, ready to tick */}
+        {currentList && (
+          <div className="w-full max-w-sm mb-5 text-left">
+            <CurrentChecklist key={currentList.id} note={currentList} />
+          </div>
+        )}
+        <p className="text-sm mb-3">Select a {emptyKind} or create a new one</p>
         <button
           onClick={() => createNote()}
-          className="px-3 py-1.5 rounded-md bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold shadow-sm transition-all active:scale-95"
+          className="h-9 px-4 rounded-full bg-kyoto-page dark:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark text-[13px] font-semibold transition-transform active:scale-95"
         >
-          Create Note
+          New {emptyKind}
         </button>
       </div>
     );
@@ -1564,7 +1580,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
   const noteFolder = folders.find((f) => f.id === activeNote.folderId && !['default', 'checklists', 'trash'].includes(f.id));
 
   return (
-    <div className="flex-1 apple-paper-bg phone:rounded-t-[30px] flex flex-col h-full overflow-hidden relative select-text animate-editor-enter">
+    <div className="flex-1 apple-paper-bg md:rounded-[26px] phone:rounded-t-[30px] flex flex-col h-full overflow-hidden relative select-text animate-editor-enter">
       {/* Samsung Notes Toolbar (Hidden in Checklist-only mode) */}
       <EditorToolbar
         editor={editor}
@@ -1648,7 +1664,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
 
       {/* Shared Note In-App Preview Banner */}
       {isSharedPreview && (
-        <div className="bg-[#FAF6EF] dark:bg-[#16202A] border-b border-[#DFD3C0] dark:border-[#223344] px-4 md:px-8 py-2.5 flex items-center justify-between text-xs select-none shadow-xs sticky top-0 z-30">
+        <div className="bg-[#FAF6EF] dark:bg-[#16202A] border-b border-[#DFD3C0] dark:border-[#223344] px-4 md:px-8 py-2.5 flex items-center justify-between text-xs select-none sticky top-0 z-30">
           <div className="flex items-center space-x-2 min-w-0">
             <span className="w-2 h-2 rounded-full bg-apple-yellow animate-pulse shrink-0" />
             <span className="font-semibold text-[#1C2B36] dark:text-[#E8EEF3] truncate">
@@ -1733,10 +1749,10 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
       {/* Editor Content Body or In-Editor Lock Screen */}
       {isNoteLocked ? (
         <div className="flex-1 flex flex-col items-center justify-center p-6 text-center select-none animate-in fade-in zoom-in-95 duration-150">
-          <div className="w-16 h-16 rounded-2xl bg-[#E5DCCB] dark:bg-[#1C2733] flex items-center justify-center mb-4 text-[#213A50] dark:text-[#7EAAD0] shadow-sm">
-            <Lock size={32} className="stroke-[2.2]" />
+          <div className="w-16 h-16 rounded-full bg-kyoto-page dark:bg-kyoto-lineDark flex items-center justify-center mb-4 text-apple-yellow dark:text-[#A8CEF0]">
+            <Lock size={26} strokeWidth={1.8} />
           </div>
-          <h2 className="text-xl font-bold text-[#1C2B36] dark:text-[#E8EEF3] mb-1">
+          <h2 className="text-2xl font-normal text-[#1C2B36] dark:text-[#E8EEF3] mb-1">
             This note is locked
           </h2>
           <p className="text-xs text-[#5A6E82] dark:text-[#8AA0B4] max-w-xs mb-5">
@@ -1799,7 +1815,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
             <button
               type="submit"
               disabled={isUnlocking}
-              className="w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-apple-yellow hover:bg-apple-yellowHover dark:bg-[#345A7D] dark:hover:bg-[#3D6A94] text-white shadow-sm transition-all active:scale-[0.98] disabled:opacity-50"
+              className="w-full py-2.5 px-4 rounded-full font-semibold text-sm bg-apple-yellow hover:bg-apple-yellowHover dark:bg-[#345A7D] dark:hover:bg-[#3D6A94] text-white shadow-sm transition-all active:scale-[0.98] disabled:opacity-50"
             >
               {isUnlocking ? 'Unlocking...' : 'Unlock Note'}
             </button>
@@ -1808,7 +1824,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
       ) : (
         <div
           ref={editorScrollContainerRef}
-          className="flex-1 overflow-y-auto px-5 md:px-14 py-3 pb-24 md:pb-8 cursor-text select-text"
+          className="flex-1 overflow-y-auto px-5 md:px-[51px] py-3 pb-24 md:pb-8 cursor-text select-text"
           onMouseDown={handleContainerMouseDown}
           onMouseMove={handleContainerMouseMove}
           onClickCapture={handleLinkClick}
@@ -1883,7 +1899,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
         >
           <div className="max-w-3xl mx-auto">
             {/* Note Date Header: scrolls away with note content */}
-            <div className="md:hidden pt-3 pb-3 flex items-center gap-2.5 min-w-0 text-[13px] text-kyoto-muted dark:text-kyoto-mutedDark select-none pointer-events-none">
+            <div className="pt-3 pb-3 flex items-center gap-2.5 min-w-0 text-[13px] text-kyoto-muted dark:text-kyoto-mutedDark select-none pointer-events-none">
               {noteFolder && (
                 <span className="h-8 px-3 min-w-0 rounded-full flex items-center gap-1.5 font-semibold bg-[#DCE6EE] dark:bg-[#263A4C] text-apple-yellow dark:text-[#A8CEF0]">
                   <FolderIcon size={14} fill="currentColor" className="shrink-0" />
@@ -1891,11 +1907,6 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
                 </span>
               )}
               <span className="shrink-0">{formatEdited(activeNote.updatedAt)}</span>
-            </div>
-            <div className="hidden md:flex pt-2 pb-3 items-center justify-center text-[11px] text-[#6E8092] dark:text-[#8AA0B4] select-none pointer-events-none">
-              <span className="font-semibold text-center">
-                {formatEditorDate(activeNote.updatedAt)}
-              </span>
             </div>
 
             <div className="relative" style={{ minHeight: containerMinHeight > 0 ? `${containerMinHeight}px` : undefined }}>
@@ -2008,7 +2019,7 @@ export const Editor: React.FC<EditorProps> = ({ showToolbar, onRegisterToggleChe
           onClick={() => setContextMenu(null)}
         >
           <div
-            className="bg-[#FAF6EF] dark:bg-[#1C2733] border border-[#DFD3C0] dark:border-[#263747] rounded-xl shadow-2xl p-2.5 min-w-[210px] max-w-[280px] text-xs animate-in zoom-in-95 duration-150"
+            className="bg-[#FAF6EF] dark:bg-[#1C2733] border border-[#DFD3C0] dark:border-[#263747] rounded-[20px] shadow-2xl p-2.5 min-w-[210px] max-w-[280px] text-xs animate-in zoom-in-95 duration-150"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-3 py-1 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px]">

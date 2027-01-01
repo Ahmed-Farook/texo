@@ -27,7 +27,7 @@ export const GuestNotesModal: React.FC = () => {
   return createPortal(
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150 [app-region:no-drag]">
       <div
-        className="w-full max-w-sm bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark p-5 space-y-4 text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
+        className="w-full max-w-sm bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl p-5 space-y-4 text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
         aria-labelledby="guest-notes-title"
@@ -47,7 +47,7 @@ export const GuestNotesModal: React.FC = () => {
             type="button"
             disabled={isAdding}
             onClick={() => answer(true)}
-            className="flex-1 py-2 rounded-lg bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
+            className="flex-1 py-2 rounded-full bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
           >
             {isAdding ? <Loader2 size={14} className="animate-spin" /> : 'Add to account'}
           </button>

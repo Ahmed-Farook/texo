@@ -284,10 +284,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   };
 
   const getBtnClass = (isActive: boolean) =>
-    `p-1.5 rounded shrink-0 transition-colors outline-none focus:outline-none focus-visible:outline-none ${
+    `p-1.5 rounded-full shrink-0 transition-colors outline-none focus:outline-none focus-visible:outline-none ${
       isActive
-        ? 'bg-[#E5DCCB] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0] font-bold shadow-xs'
-        : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3]'
+        ? 'bg-kyoto-card dark:bg-[#3A4D60] text-[#213A50] dark:text-[#A8CEF0] font-bold'
+        : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3]'
     }`;
 
   const isEraserActive =
@@ -317,42 +317,44 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
     <div className="md:contents order-last shrink-0 relative z-30 px-3.5 pt-1.5 pb-3 flex items-center gap-2.5 select-none">
     <div
       ref={toolbarScrollRef}
-      className="h-10 flex flex-nowrap items-center gap-1 px-2.5 md:border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0] dark:bg-[#151E28] md:sticky md:top-0 z-30 select-none text-xs shrink-0 overflow-x-auto no-scrollbar md:order-first phone:flex-1 phone:min-w-0 phone:h-[56px] phone:px-3 phone:gap-0.5 phone:rounded-full phone:bg-kyoto-page dark:phone:bg-kyoto-lineDark phone:shadow-[0_6px_18px_rgba(60,45,20,0.12)] phone:[&_button]:min-w-[42px] phone:[&_button]:h-[42px] phone:[&_button]:justify-center phone:[&_button]:flex phone:[&_button]:items-center phone:[&_button]:rounded-full phone:[&_svg]:w-5 phone:[&_svg]:h-5"
+      className="flex flex-nowrap items-center gap-0.5 md:h-11 md:px-1.5 md:mt-3 md:self-center md:max-w-[calc(100%-24px)] md:rounded-full bg-kyoto-page dark:bg-kyoto-lineDark z-30 select-none text-xs shrink-0 overflow-x-auto no-scrollbar md:order-first phone:flex-1 phone:min-w-0 phone:h-[56px] phone:px-3 phone:gap-0.5 phone:rounded-full phone:shadow-[0_6px_18px_rgba(60,45,20,0.12)] phone:[&_button]:min-w-[42px] phone:[&_button]:h-[42px] phone:[&_button]:justify-center phone:[&_button]:flex phone:[&_button]:items-center phone:[&_button]:rounded-full phone:[&_svg]:w-5 phone:[&_svg]:h-5"
     >
       {/* 1. Mode Switcher: Type vs Draw */}
-      <div className="phone:hidden flex items-center bg-[#E5DCCB]/90 dark:bg-[#1A2530] border border-[#DFD3C0] dark:border-[#263747] rounded-lg p-0.5 shrink-0">
+      <div className="phone:hidden flex items-center bg-[#E2D8C6] dark:bg-[#1B2632] rounded-full p-0.5 shrink-0">
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setPenMode(false)}
+          aria-label="Type"
           title="Type (Keyboard Text Mode)"
-          className={`flex items-center space-x-1 px-2 py-1 rounded text-xs font-semibold transition-colors duration-75 outline-none ${
+          className={`h-7 flex items-center gap-1 px-2.5 rounded-full text-xs font-semibold transition-colors duration-75 outline-none ${
             !isPenMode
-              ? 'bg-[#FAF6EF] dark:bg-[#25394C] text-[#213A50] dark:text-[#E8EEF3]'
-              : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-white'
+              ? 'bg-kyoto-card dark:bg-[#3A4D60] text-kyoto-ink dark:text-kyoto-inkDark'
+              : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-[#213A50] dark:hover:text-white'
           }`}
         >
           <Keyboard size={13} />
-          <span className="hidden xs:inline sm:inline">Type</span>
+          {!isPenMode && <span>Type</span>}
         </button>
 
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setPenMode(true)}
-          title="Draw (Samsung Notes Stylus & Pen Mode)"
-          className={`flex items-center space-x-1 px-2 py-1 rounded text-xs font-semibold transition-colors duration-75 outline-none ${
+          aria-label="Draw"
+          title="Draw (Stylus & Pen Mode)"
+          className={`h-7 flex items-center gap-1 px-2.5 rounded-full text-xs font-semibold transition-colors duration-75 outline-none ${
             isPenMode
               ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white'
-              : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-white'
+              : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-[#213A50] dark:hover:text-white'
           }`}
         >
           <PenIcon size={16} />
-          <span className="hidden xs:inline sm:inline">Draw</span>
+          {isPenMode && <span>Draw</span>}
         </button>
       </div>
 
-      <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+      <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
       {/* 2. Undo & Redo (Positioned immediately after Type & Draw) */}
       <button
@@ -365,7 +367,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         }}
         disabled={isPenMode ? !canDrawingUndo : !editor.can().undo()}
         title="Undo"
-        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
+        className="p-1.5 rounded-full shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
       >
         <Undo2 size={15} />
       </button>
@@ -380,12 +382,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         }}
         disabled={isPenMode ? !canDrawingRedo : !editor.can().redo()}
         title="Redo"
-        className="p-1.5 rounded shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
+        className="p-1.5 rounded-full shrink-0 text-[#213A50] dark:text-[#CBD8E3] hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] disabled:opacity-30 disabled:pointer-events-none transition-colors outline-none focus:outline-none phone:-order-2"
       >
         <Redo2 size={15} />
       </button>
 
-      <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+      <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
       {/* 3. DRAWING MODE TOOLS (Samsung Notes Style with Double-Tap / 2nd-Click Popovers) */}
       {isPenMode ? (
@@ -397,10 +399,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               type="button"
               onClick={togglePenPopover}
               title="Pen (Click to select, click again for color & thickness)"
-              className={`flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-colors duration-75 outline-none focus:outline-none ${
+              className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-colors duration-75 outline-none focus:outline-none ${
                 isPenActive
                   ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white'
-                  : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733]'
+                  : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
               }`}
             >
               {activeDrawingTool === 'highlighter' ? <HighlighterIcon size={18} /> : <PenIcon size={18} />}
@@ -427,9 +429,9 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   zIndex: 9999999,
                   pointerEvents: 'auto',
                 }}
-                className="bg-[#FAF6EF] dark:bg-[#1C2733] border border-[#DFD3C0] dark:border-[#263747] rounded-xl shadow-2xl p-3 text-xs w-72 select-none"
+                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] shadow-xl p-3.5 text-xs w-72 select-none"
               >
-                <div className="font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px] mb-2">
+                <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-2">
                   Drawing Tool
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 p-0.5 bg-[#EFE8DA] dark:bg-[#151E28] rounded-lg mb-3">
@@ -465,7 +467,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   </button>
                 </div>
 
-                <div className="font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px] mb-1.5">
+                <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-1.5">
                   Ink Color
                 </div>
                 <div className="grid grid-cols-5 gap-2 mb-3">
@@ -504,7 +506,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   })}
                 </div>
 
-                <div className="font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px] mb-1.5">
+                <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-1.5">
                   Thickness
                 </div>
                 <div className="flex items-center justify-between gap-1">
@@ -552,10 +554,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               type="button"
               onClick={toggleEraserPopover}
               title="Eraser (Click to select, click again for Area vs Stroke & size)"
-              className={`flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-colors duration-75 outline-none focus:outline-none ${
+              className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-colors duration-75 outline-none focus:outline-none ${
                 isEraserActive
                   ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white'
-                  : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733]'
+                  : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
               }`}
             >
               <Eraser size={14} />
@@ -578,9 +580,9 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   zIndex: 9999999,
                   pointerEvents: 'auto',
                 }}
-                className="bg-[#FAF6EF] dark:bg-[#1C2733] border border-[#DFD3C0] dark:border-[#263747] rounded-xl shadow-2xl p-3 text-xs w-64 select-none"
+                className="bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[20px] shadow-xl p-3.5 text-xs w-64 select-none"
               >
-                <div className="font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px] mb-2">
+                <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-2">
                   Eraser Type
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 p-0.5 bg-[#EFE8DA] dark:bg-[#151E28] rounded-lg mb-3">
@@ -614,7 +616,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                   </button>
                 </div>
 
-                <div className="font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px] mb-1.5">
+                <div className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark text-xs mb-1.5">
                   Eraser Size
                 </div>
                 <div className="flex items-center justify-between gap-1 mb-3">
@@ -679,10 +681,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               onChangeDrawingTool('lasso');
             }}
             title="Lasso Select (Move, Resize, or Delete Portion of Drawing)"
-            className={`flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-all shrink-0 outline-none focus:outline-none ${
+            className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-all shrink-0 outline-none focus:outline-none ${
               activeDrawingTool === 'lasso'
                 ? 'bg-apple-yellow dark:bg-[#2C4A68] text-white shadow-xs'
-                : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733]'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
             }`}
           >
             <Lasso size={14} />
@@ -703,10 +705,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
                 ? 'Stylus-Only Mode ON (Hand drawing blocked)'
                 : 'Finger Drawing ON (Tap to lock to S-Pen / Apple Pencil only)'
             }
-            className={`flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-all shrink-0 outline-none focus:outline-none ${
+            className={`flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-all shrink-0 outline-none focus:outline-none ${
               stylusOnly
                 ? 'bg-[#213A50] dark:bg-[#2C4A68] text-white shadow-xs'
-                : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733]'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60]'
             }`}
           >
             <Hand size={14} />
@@ -726,7 +728,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             disabled={!hasDrawings}
             title="Clear All Drawings"
             aria-label="Clear All Drawings"
-            className="flex items-center space-x-1 px-2 py-1 rounded-md font-medium transition-colors shrink-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none outline-none focus:outline-none"
+            className="flex items-center space-x-1 px-2.5 h-8 rounded-full font-medium transition-colors shrink-0 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 disabled:opacity-30 disabled:pointer-events-none outline-none focus:outline-none"
           >
             <Trash2 size={14} />
             <span className="hidden sm:inline">Clear All</span>
@@ -766,7 +768,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <Heading3 size={15} />
           </button>
 
-          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
           {/* Basic Formatting */}
           <button
@@ -828,7 +830,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <LinkIcon size={15} />
           </button>
 
-          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
           {/* Lists */}
           <button
@@ -861,7 +863,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             <ListOrdered size={15} />
           </button>
 
-          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
           {/* Quotes & Code & Divider */}
           <button
@@ -889,12 +891,12 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => runCommand(() => editor.chain().focus().setHorizontalRule().run())}
             title="Horizontal Divider"
-            className="p-1.5 rounded shrink-0 text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
+            className="p-1.5 rounded-full shrink-0 text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
           >
             <Minus size={15} />
           </button>
 
-          <div className="phone:hidden h-3.5 w-px bg-[#DFD3C0] dark:bg-[#223344] shrink-0 mx-0.5" />
+          <div className="phone:hidden h-4 w-px bg-[#D6CAB5] dark:bg-[#40546A] shrink-0 mx-0.5" />
 
           {/* Photo / Image Insertion */}
           <input
@@ -912,10 +914,10 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               imageInputRef.current?.click();
             }}
             title="Add Photo / Image"
-            className="phone:-order-1 flex items-center space-x-1 p-1.5 rounded shrink-0 text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
+            className="phone:-order-1 flex items-center space-x-1 p-1.5 rounded-full shrink-0 text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors outline-none focus:outline-none"
           >
             <ImagePlus size={15} />
-            <span className="hidden sm:inline">Photo</span>
+            
           </button>
 
           {/* Table Insertion & Management */}
@@ -931,19 +933,19 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
               }
             }}
             title={editor.isActive('table') ? 'Delete Table' : 'Insert Table (3x3)'}
-            className={`flex items-center space-x-1 p-1.5 rounded shrink-0 transition-colors outline-none focus:outline-none ${
+            className={`flex items-center space-x-1 p-1.5 rounded-full shrink-0 transition-colors outline-none focus:outline-none ${
               editor.isActive('table')
-                ? 'bg-[#E5DCCB] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0] font-bold shadow-xs'
-                : 'text-[#5A6D7E] dark:text-[#8AA0B4] hover:bg-[#EBE2D3] dark:hover:bg-[#1C2733] hover:text-[#213A50] dark:hover:text-[#E8EEF3]'
+                ? 'bg-kyoto-card dark:bg-[#3A4D60] text-[#213A50] dark:text-[#A8CEF0] font-bold'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:bg-[#E2D8C6] dark:hover:bg-[#3A4D60] hover:text-[#213A50] dark:hover:text-[#E8EEF3]'
             }`}
           >
             <TableIcon size={15} />
-            <span className="hidden sm:inline">Table</span>
+            
           </button>
 
           {/* Contextual Table Controls (visible whenever cursor is inside a table) */}
           {editor.isActive('table') && (
-            <div className="flex items-center space-x-1 bg-[#FAF6EF] dark:bg-[#1C2733] p-0.5 rounded-md border border-[#DFD3C0] dark:border-[#263747] shadow-xs shrink-0 animate-in fade-in duration-150">
+            <div className="flex items-center space-x-1 bg-kyoto-card dark:bg-[#1B2632] px-1.5 py-0.5 rounded-full shrink-0 animate-in fade-in duration-150">
               <button
                 type="button"
                 onMouseDown={(e) => e.preventDefault()}

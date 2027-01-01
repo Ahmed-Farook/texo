@@ -19,11 +19,12 @@ import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
 import { NoteCard } from './NoteCard';
 import { triggerHaptic } from '../../utils/haptics';
-import { getDateBucket, DateBucket } from '../../utils/dateUtils';
+import { getDateBucket } from '../../utils/dateUtils';
+import { count, useListSummary } from '../../hooks/useListSummary';
 import type { UpdateInfo } from '../../utils/updateChecker';
 import type { Note } from '../../types/note';
 import { mobileHeaderButtonClass } from '../Mobile/MobilePageHeader';
-import { MobileNotes } from '../Mobile/MobileNotes';
+import { BUCKETS, MobileNotes } from '../Mobile/MobileNotes';
 import { noteKind } from '../../utils/lockedNote';
 
 interface NotesListProps {
@@ -181,28 +182,33 @@ export const NotesList: React.FC<NotesListProps> = ({
     setShowMovePicker(false);
   };
 
-  // Group unpinned notes by date buckets: Today, Yesterday, Previous 7 Days, Older
-  const dateBuckets: DateBucket[] = ['Today', 'Yesterday', 'Previous 7 Days', 'Older'];
-  const notesByBucket = dateBuckets
-    .map(bucket => ({
-      bucket,
-      notes: unpinnedNotes.filter(n => getDateBucket(n.updatedAt) === bucket),
-    }))
-    .filter(group => group.notes.length > 0);
-
   const isChecklists = selectedFolderId === 'checklists';
+  const isTrash = selectedFolderId === 'trash';
   const isWhiteboards = selectedFolderId === 'whiteboards';
   const isSearching = searchQuery.trim().length > 0;
-  const itemName = isSearching ? 'result' : isChecklists ? 'checklist' : isWhiteboards ? 'whiteboard' : 'note';
+  // Boards are easier to tell apart by what's on them
+  const isGallery = (isWhiteboards && !isSearching) || viewMode === 'gallery';
+  const { title, subtitle } = useListSummary();
+  const groups = (
+    isSearching
+      ? [{ label: count(filteredNotes.length, 'result'), notes: filteredNotes }]
+      : [
+          { label: 'Pinned', notes: pinnedNotes },
+          ...(isWhiteboards ? [{ label: 'Recent', notes: unpinnedNotes }] : BUCKETS.map(([bucket, label]) => ({
+            label,
+            notes: unpinnedNotes.filter((n) => getDateBucket(n.updatedAt) === bucket),
+          }))),
+        ]
+  ).filter((g) => g.notes.length > 0);
 
   const allSelected = filteredNotes.length > 0 && selectedNoteIds.length === filteredNotes.length;
 
-  const noticeClass = isMobile ? 'px-4 py-3 border rounded-[18px] text-[13px] leading-snug' : 'px-3 py-2 border-b text-[11px]';
+  const noticeClass = isMobile ? 'px-4 py-3 border rounded-[18px] text-[13px] leading-snug' : 'mx-3 mb-3 px-3.5 py-2.5 border rounded-[16px] text-xs leading-snug !w-auto';
   const notices = (
     <>
       {/* 7-day auto-purge notice in Recently Deleted */}
       {selectedFolderId === 'trash' && (
-        <div className={isMobile ? 'px-1 text-[13px] leading-snug text-kyoto-muted dark:text-kyoto-mutedDark' : 'px-3 py-1.5 bg-[#EFE7D8]/70 dark:bg-[#131B24]/70 border-b border-apple-border/60 dark:border-apple-borderDark/60 text-[11px] text-[#6E7E8E] dark:text-[#8AA0B4] text-center shrink-0'}>
+        <div className={isMobile ? 'px-1 text-[13px] leading-snug text-kyoto-muted dark:text-kyoto-mutedDark' : 'px-4 pb-3 text-xs leading-snug text-kyoto-muted dark:text-kyoto-mutedDark shrink-0'}>
           Notes in Recently Deleted are permanently deleted after 7 days.
         </div>
       )}
@@ -232,11 +238,11 @@ export const NotesList: React.FC<NotesListProps> = ({
   return (
     <section
       style={width ? { width: `${width}px` } : undefined}
-      className={`w-full ${width ? '' : 'md:w-72'} ${isMobile ? 'bg-kyoto-page dark:bg-kyoto-pageDark' : 'bg-[#F6EFE4] dark:bg-[#16202A]'} md:border-r border-apple-border dark:border-apple-borderDark h-full flex flex-col select-none shrink-0 relative animate-list-enter md:animate-none`}
+      className={`w-full ${width ? '' : 'md:w-72'} bg-kyoto-page dark:bg-kyoto-pageDark h-full flex flex-col select-none shrink-0 relative animate-list-enter md:animate-none`}
     >
       {/* Top Header: Selection Header vs Normal Folder Selector Pill */}
       {isSelectionMode ? (
-        <div className={`flex items-center justify-between shrink-0 ${isMobile ? 'min-h-[60px] px-1.5 pt-1' : 'h-10 px-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md'}`}>
+        <div className={`flex items-center justify-between shrink-0 ${isMobile ? 'min-h-[60px] px-1.5 pt-1' : 'h-[66px] px-4'}`}>
           <button
             onClick={() => {
               triggerHaptic();
@@ -260,17 +266,18 @@ export const NotesList: React.FC<NotesListProps> = ({
           </button>
         </div>
       ) : isMobile ? null : (
-        <div className="h-10 px-3.5 flex items-center justify-between border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/90 dark:bg-[#131B24]/90 backdrop-blur-md shrink-0">
-          <span className="text-xs font-semibold text-[#3B4D5E] dark:text-[#95ACC0]">
-            {filteredNotes.length} {itemName}{filteredNotes.length === 1 ? '' : 's'}
-          </span>
+        <div className="px-4 pt-1.5 flex items-start justify-between gap-2 shrink-0">
+          <div className="min-w-0 text-[25px] leading-[30px] tracking-[-0.02em]">
+            <h2 className="font-normal truncate text-kyoto-ink dark:text-kyoto-inkDark">{title}</h2>
+            <p className="font-light truncate text-kyoto-soft dark:text-kyoto-softDark">{subtitle}</p>
+          </div>
           {filteredNotes.length > 0 && (
             <button
               onClick={() => {
                 triggerHaptic();
                 enterSelectionMode();
               }}
-              className="text-xs font-semibold text-apple-yellow hover:text-apple-yellowHover dark:text-[#7EAAD0] dark:hover:text-[#9DC3E6] px-2 py-0.5 rounded transition-colors active:scale-95"
+              className="shrink-0 h-[30px] -mr-1 px-2 text-xs font-medium text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors"
             >
               Select
             </button>
@@ -280,23 +287,23 @@ export const NotesList: React.FC<NotesListProps> = ({
 
       {/* Search Bar */}
       {!isMobile && (
-        <div className="p-2.5 border-b border-apple-border dark:border-apple-borderDark">
+        <div className="px-3 pt-3.5 pb-3 shrink-0">
           <div className="relative flex items-center">
-            <Search size={14} className="absolute left-2.5 text-[#5A6E82] dark:text-[#8AA0B4] pointer-events-none" />
+            <Search size={15} className="absolute left-3 text-kyoto-muted dark:text-kyoto-mutedDark pointer-events-none" />
             <input
               type="text"
               placeholder="Search all notes..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-7 py-1 text-xs rounded-md bg-[#EFE7D8]/80 dark:bg-[#1C2733] border border-[#DFD3C0]/70 dark:border-[#223344] focus:border-[#213A50] dark:focus:border-[#4B708B] text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/75 dark:placeholder-[#8AA0B4]/70 outline-none focus:outline-none focus:ring-0 transition-colors duration-150"
+              className="w-full h-9 pl-9 pr-8 text-[13px] rounded-full bg-kyoto-card dark:bg-kyoto-cardDark border border-transparent focus:border-[#C2B5A1] dark:focus:border-[#4B708B] text-kyoto-ink dark:text-kyoto-inkDark placeholder-kyoto-muted dark:placeholder-kyoto-mutedDark transition-colors"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
                 aria-label="Clear search"
-                className="absolute right-2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200"
+                className="absolute right-3 text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark"
               >
-                <X size={12} />
+                <X size={14} />
               </button>
             )}
           </div>
@@ -316,7 +323,7 @@ export const NotesList: React.FC<NotesListProps> = ({
           notices={notices}
         />
       ) : (
-        <div className="flex-1 overflow-y-auto p-2">
+        <div className="flex-1 overflow-y-auto px-3 pb-3">
           {filteredNotes.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-4">
               {selectedFolderId === 'checklists' ? (
@@ -330,92 +337,47 @@ export const NotesList: React.FC<NotesListProps> = ({
                 {searchQuery
                   ? `No notes matching "${searchQuery}"`
                   : selectedFolderId === 'checklists'
-                  ? 'No Checklists Yet'
+                  ? 'No checklists yet'
                   : isWhiteboards
-                  ? 'No Whiteboards Yet'
+                  ? 'No whiteboards yet'
                   : unreadableCount > 0
                   ? 'Your notes are still locked'
-                  : 'No Notes Yet'}
+                  : isTrash ? 'Nothing deleted' : 'No notes yet'}
               </p>
               {!searchQuery && currentFolder?.id !== 'trash' && !isSelectionMode && (
                 <button
                   onClick={() => createNote()}
-                  className="mt-3.5 inline-flex items-center space-x-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold text-[#172A3C] dark:text-[#A8CEF0] bg-[#DFD3C0]/70 dark:bg-[#254260]/80 hover:bg-[#DFD3C0] dark:hover:bg-[#254260] border border-[#213A50]/20 dark:border-[#7EAAD0]/50 transition-all duration-150 shadow-xs active:scale-95"
+                  className="mt-3.5 inline-flex items-center space-x-1.5 px-4 h-9 rounded-full text-xs font-semibold text-kyoto-ink dark:text-kyoto-inkDark bg-kyoto-card dark:bg-kyoto-cardDark transition-transform active:scale-95"
                 >
                   <Plus size={14} className="stroke-[2.5]" />
                   <span>{selectedFolderId === 'checklists' ? 'Create a checklist' : isWhiteboards ? 'Create a whiteboard' : 'Create a note'}</span>
                 </button>
               )}
             </div>
-          ) : viewMode === 'gallery' ? (
-            <div className="grid grid-cols-2 gap-3">
-              {filteredNotes.map(note => (
-                <NoteCard
-                  key={note.id}
-                  note={note}
-                  isSelected={note.id === activeNoteId}
-                  viewMode="gallery"
-                />
-              ))}
-            </div>
           ) : (
-            <div className="space-y-3">
-              {/* Pinned Section */}
-              {pinnedNotes.length > 0 && (
-                <div className="space-y-1">
-                  <div className="px-2 text-[11px] leading-4 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
-                    Pinned
-                  </div>
-                  <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
-                    {pinnedNotes.map(note => (
+            <div className="space-y-4">
+              {groups.map((group) => (
+                <section key={group.label} className="space-y-2">
+                  <h3 className="px-1 text-xs leading-4 font-semibold text-kyoto-ink dark:text-kyoto-inkDark">{group.label}</h3>
+                  <div
+                    className={
+                      isGallery
+                        ? 'grid grid-cols-[repeat(auto-fill,minmax(112px,1fr))] gap-2'
+                        : 'rounded-[18px] overflow-hidden bg-kyoto-card dark:bg-kyoto-cardDark'
+                    }
+                  >
+                    {group.notes.map((note) => (
                       <NoteCard
                         key={note.id}
                         note={note}
                         isSelected={note.id === activeNoteId}
-                        viewMode="list"
+                        viewMode={isGallery ? 'gallery' : 'list'}
+                        showProgress={isChecklists && !isSearching}
                       />
                     ))}
                   </div>
-                </div>
-              )}
-
-              {/* Unpinned Notes Section */}
-              {unpinnedNotes.length > 0 && (
-                searchQuery.trim().length > 0 ? (
-                  <div className="space-y-1">
-                    <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
-                      {unpinnedNotes.map(note => (
-                        <NoteCard
-                          key={note.id}
-                          note={note}
-                          isSelected={note.id === activeNoteId}
-                          viewMode="list"
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {notesByBucket.map(group => (
-                      <div key={group.bucket} className="space-y-1">
-                        <div className="px-2 text-[11px] leading-4 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider">
-                          {group.bucket}
-                        </div>
-                        <div className={isSelectionMode ? 'space-y-3' : 'space-y-1.5'}>
-                          {group.notes.map(note => (
-                            <NoteCard
-                              key={note.id}
-                              note={note}
-                              isSelected={note.id === activeNoteId}
-                              viewMode="list"
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )
-              )}
+                </section>
+              ))}
             </div>
           )}
         </div>
@@ -423,7 +385,7 @@ export const NotesList: React.FC<NotesListProps> = ({
 
       {/* Bulk Action Bottom Toolbar (Active during Multi-Select) */}
       {isSelectionMode && (
-        <div className={`relative flex items-center justify-between shrink-0 z-30 ${isMobile ? 'mx-3.5 mb-3 px-6 h-[64px] rounded-full bg-kyoto-card dark:bg-kyoto-cardDark shadow-[0_8px_24px_rgba(60,45,20,0.16)]' : 'px-5 py-2.5 border-t border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/95 dark:bg-[#131B24]/95 backdrop-blur-md shadow-lg'}`}>
+        <div className={`relative flex items-center justify-between shrink-0 z-30 ${isMobile ? 'mx-3.5 mb-3 px-6 h-[64px] rounded-full bg-kyoto-card dark:bg-kyoto-cardDark shadow-[0_8px_24px_rgba(60,45,20,0.16)]' : 'mx-3 mb-3 px-4 h-[58px] rounded-full bg-kyoto-card dark:bg-kyoto-cardDark shadow-[0_8px_24px_rgba(60,45,20,0.16)]'}`}>
           {/* Bulk ZIP Export Format Popover */}
           {showBulkExportMenu && selectedNoteIds.length > 0 && (
             <>
@@ -579,7 +541,7 @@ export const NotesList: React.FC<NotesListProps> = ({
           />
 
           <div
-            className="relative w-full max-w-sm bg-[#EFE7D8] dark:bg-[#131B24] rounded-t-3xl sm:rounded-2xl shadow-2xl border-t sm:border border-[#DFD3C0] dark:border-[#223344] overflow-hidden flex flex-col max-h-[82vh] animate-in slide-in-from-bottom duration-250 z-10"
+            className="relative w-full max-w-sm bg-kyoto-page dark:bg-kyoto-pageDark rounded-t-3xl sm:rounded-[26px] shadow-2xl overflow-hidden flex flex-col max-h-[82vh] animate-in slide-in-from-bottom duration-250 z-10"
             role="dialog"
             aria-modal="true"
           >
@@ -668,7 +630,7 @@ export const NotesList: React.FC<NotesListProps> = ({
                     className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs text-neutral-800 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors text-left"
                   >
                     <div className="flex items-center space-x-2.5 truncate pr-2">
-                      <div className="w-6 h-6 rounded-md bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
+                      <div className="w-6 h-6 rounded-md bg-[#E8F1F7] dark:bg-[#203448] text-[#213A50] dark:text-[#7EAAD0] flex items-center justify-center shrink-0">
                         <Folder size={14} />
                       </div>
                       <span className="font-medium truncate">{f.name}</span>

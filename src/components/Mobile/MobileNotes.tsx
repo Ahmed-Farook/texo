@@ -3,9 +3,8 @@ import { FileText, ListTodo, Plus, Search, Shapes, X } from 'lucide-react';
 import type { Note } from '../../types/note';
 import { useAuth } from '../../store/AuthContext';
 import { useNotes } from '../../store/NotesContext';
-import { DateBucket, getDateBucket, isEditedToday } from '../../utils/dateUtils';
-import { isSealedNote } from '../../utils/lockedNote';
-import { parseChecklist } from '../../utils/checklistHtml';
+import { count, useListSummary } from '../../hooks/useListSummary';
+import { DateBucket, getDateBucket } from '../../utils/dateUtils';
 import { MobilePageHeader, roundButtonClass, SearchButton, SectionHeading, SettingsButton } from './MobilePageHeader';
 import { cardClass, MobileBoardTile, MobileNoteRow, MobilePinnedCard } from './MobileNoteCard';
 import { CurrentChecklist } from './CurrentChecklist';
@@ -20,14 +19,12 @@ interface MobileNotesProps {
   notices?: React.ReactNode;
 }
 
-const BUCKETS: [DateBucket, string][] = [
+export const BUCKETS: [DateBucket, string][] = [
   ['Today', 'Today'],
   ['Yesterday', 'Yesterday'],
   ['Previous 7 Days', 'Earlier this week'],
   ['Older', 'Older'],
 ];
-
-const count = (n: number, name: string) => `${n} ${name}${n === 1 ? '' : 's'}`;
 
 /** The phone's Notes, Checklists, Whiteboards, folder and Recently Deleted pages. */
 export const MobileNotes: React.FC<MobileNotesProps> = ({
@@ -51,6 +48,7 @@ export const MobileNotes: React.FC<MobileNotesProps> = ({
     createNote,
     unreadableCount,
   } = useNotes();
+  const { title, subtitle } = useListSummary();
   const { user, syncStatus } = useAuth();
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -67,21 +65,6 @@ export const MobileNotes: React.FC<MobileNotesProps> = ({
   }, [isSearchOpen]);
 
   const select = filteredNotes.length > 0 && !isSelectionMode ? { label: 'Select', onClick: () => enterSelectionMode() } : undefined;
-
-  const subtitle = (): string => {
-    const total = filteredNotes.length;
-    if (isWhiteboards) return count(total, 'board');
-    if (isChecklists) {
-      if (total === 0) return 'No lists yet';
-      const left = filteredNotes
-        .filter((n) => !n.isLocked && !isSealedNote(n))
-        .reduce((sum, n) => sum + parseChecklist(n.content).tasks.filter((t) => !t.checked).length, 0);
-      return left === 0 ? 'All done' : `${count(left, 'task')} left`;
-    }
-    const today = filteredNotes.filter((n) => isEditedToday(n.updatedAt)).length;
-    if (!isTrash && !folder && today > 0) return `${today} edited today`;
-    return count(total, 'note');
-  };
 
   const rows = (notes: Note[], showProgress = false) => (
     <div className={cardClass}>
@@ -189,8 +172,8 @@ export const MobileNotes: React.FC<MobileNotesProps> = ({
       ) : (
         !isSelectionMode && (
           <MobilePageHeader
-            title={isTrash ? 'Recently Deleted' : isChecklists ? 'Checklists' : isWhiteboards ? 'Whiteboards' : folder?.name || 'Notes'}
-            subtitle={subtitle()}
+            title={title}
+            subtitle={subtitle}
             onBack={isTrash || folder ? onBackToFolders : undefined}
             backLabel="Back to folders"
           >

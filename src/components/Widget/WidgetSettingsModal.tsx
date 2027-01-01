@@ -65,7 +65,7 @@ export const WidgetSettingsModal: React.FC<WidgetSettingsModalProps> = ({ isOpen
       }}
     >
       <div
-        className="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
+        className="w-full max-w-sm max-h-[90vh] overflow-y-auto bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
         aria-label="Widgets"

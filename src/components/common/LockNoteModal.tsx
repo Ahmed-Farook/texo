@@ -160,7 +160,7 @@ export const LockNoteModal: React.FC<LockNoteModalProps> = ({
       onClick={handleClose}
     >
       <div
-        className="w-full max-w-sm my-auto max-h-[90vh] overflow-y-auto bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark p-5 animate-in zoom-in-95 duration-150 text-[#1C2B36] dark:text-[#E8EEF3] [app-region:no-drag]"
+        className="w-full max-w-sm my-auto max-h-[90vh] overflow-y-auto bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl p-5 animate-in zoom-in-95 duration-150 text-[#1C2B36] dark:text-[#E8EEF3] [app-region:no-drag]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">

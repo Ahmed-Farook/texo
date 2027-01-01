@@ -128,7 +128,7 @@ export const ShareNoteModal: React.FC<ShareNoteModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-sm my-auto bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark p-5 animate-in zoom-in-95 duration-150 text-[#1C2B36] dark:text-[#E8EEF3] [app-region:no-drag] space-y-4"
+        className="w-full max-w-sm my-auto bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl p-5 animate-in zoom-in-95 duration-150 text-[#1C2B36] dark:text-[#E8EEF3] [app-region:no-drag] space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

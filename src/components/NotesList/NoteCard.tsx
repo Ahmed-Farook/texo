@@ -1,10 +1,12 @@
 import React from 'react';
-import { Pin, Trash2, RotateCcw, Check, Lock, Shapes, ListTodo } from 'lucide-react';
+import { ListTodo, Lock, Pin, RotateCcw, Shapes, Trash2 } from 'lucide-react';
 import { Note, ViewMode } from '../../types/note';
-import { formatListDate } from '../../utils/dateUtils';
+import { formatShortDate } from '../../utils/dateUtils';
 import { useNotes } from '../../store/NotesContext';
 import { noteKind } from '../../utils/lockedNote';
-import { isChecklistNote } from '../../utils/storage';
+import { parseChecklist } from '../../utils/checklistHtml';
+import { BoardPreview } from '../Mobile/BoardPreview';
+import { ProgressRing, SelectMark, usePreview } from '../Mobile/MobileNoteCard';
 import { useNoteGestures } from './useNoteGestures';
 import { SwipeActions } from './SwipeActions';
 
@@ -12,274 +14,140 @@ interface NoteCardProps {
   note: Note;
   isSelected: boolean;
   viewMode: ViewMode;
+  /** Checklists: how far along each list is */
+  showProgress?: boolean;
 }
 
-export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode }) => {
-  const {
-    togglePinNote,
-    deleteNote,
-    restoreNote,
-    unlockedNoteIds,
-    widgetPinnedNoteId,
-  } = useNotes();
+const mutedClass = 'text-kyoto-muted dark:text-kyoto-mutedDark';
+const openClass = 'bg-kyoto-lift dark:bg-kyoto-liftDark text-white';
 
+/** Pin and delete (or restore), shown in place of the date while the mouse is over a note */
+const HoverActions: React.FC<{ note: Note; className?: string }> = ({ note, className = '' }) => {
+  const { togglePinNote, deleteNote, restoreNote } = useNotes();
+  const action = (title: string, Icon: typeof Pin, run: (id: string) => void, isFilled = false) => (
+    <button
+      type="button"
+      title={title}
+      aria-label={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        run(note.id);
+      }}
+      className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/10 dark:hover:bg-white/15 active:scale-95 transition"
+    >
+      <Icon size={14} fill={isFilled ? 'currentColor' : 'none'} />
+    </button>
+  );
+  return (
+    <span className={`flex items-center opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity ${className}`}>
+      {note.isTrash ? (
+        action('Restore note', RotateCcw, restoreNote)
+      ) : (
+        <>
+          {action('Delete note', Trash2, deleteNote)}
+          {action(note.isPinned ? 'Unpin note' : 'Pin note', Pin, togglePinNote, note.isPinned)}
+        </>
+      )}
+    </span>
+  );
+};
+
+/** One note in the computer's list: a row in a card, or a tile in the gallery. */
+export const NoteCard: React.FC<NoteCardProps> = ({ note, isSelected, viewMode, showProgress }) => {
+  const { widgetPinnedNoteId, searchQuery } = useNotes();
   const { isSelectionMode, isChecked, swipeOffset, isSwiping, holdHandlers, swipeHandlers } = useNoteGestures(note);
-
-  const handlePin = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    togglePinNote(note.id);
-  };
-
-  const handleDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    deleteNote(note.id);
-  };
-
-  const handleRestore = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    restoreNote(note.id);
+  const preview = usePreview(note);
+  const isBoard = noteKind(note) === 'whiteboard';
+  const isOpen = isSelected && !isSelectionMode;
+  const muted = isOpen ? 'text-[#C3D2DF]' : mutedClass;
+  const selectProps = {
+    role: isSelectionMode ? 'checkbox' : undefined,
+    'aria-checked': isSelectionMode ? isChecked : undefined,
+    'aria-current': isOpen ? ('true' as const) : undefined,
   };
 
   if (viewMode === 'gallery') {
     return (
       <div
         {...holdHandlers}
-        className={`group relative flex flex-col justify-between p-3.5 rounded-xl border transition-all cursor-pointer select-none aspect-[4/3] active:scale-[0.98] ${
-          isSelectionMode
-            ? isChecked
-              ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-sm'
-              : 'border-[#DFD3C0] dark:border-[#223344] bg-[#FAF6EF] dark:bg-[#1C2733] hover:border-[#C2B5A1] dark:hover:border-[#354E66]'
-            : isSelected
-            ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-sm'
-            : 'border-[#DFD3C0] dark:border-[#223344] bg-[#FAF6EF] dark:bg-[#1C2733] hover:border-[#C2B5A1] dark:hover:border-[#354E66] shadow-[0_1px_3px_rgba(0,0,0,0.05)]'
+        {...selectProps}
+        className={`group relative min-w-0 rounded-[20px] flex flex-col select-none cursor-pointer transition-colors ${
+          isBoard ? 'p-1.5 pb-2.5' : 'p-3 h-[112px]'
+        } ${isOpen ? openClass : 'bg-kyoto-card dark:bg-kyoto-cardDark text-kyoto-ink dark:text-kyoto-inkDark'} ${
+          isSelectionMode && isChecked ? 'ring-2 ring-apple-yellow dark:ring-[#A8CEF0]' : ''
         }`}
       >
-        <div className="space-y-1.5 overflow-hidden">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-1.5 truncate pr-1">
-              {isSelectionMode && (
-                <div className="shrink-0">
-                  {isChecked ? (
-                    <div className="w-4 h-4 rounded-full bg-apple-yellow dark:bg-[#345A7D] flex items-center justify-center text-white shadow-xs">
-                      <Check size={10} strokeWidth={3} />
-                    </div>
-                  ) : (
-                    <div className="w-4 h-4 rounded-full border-2 border-neutral-300 dark:border-neutral-600 bg-white/60 dark:bg-neutral-800/60" />
-                  )}
-                </div>
-              )}
-              <h4 className="font-semibold text-xs text-neutral-900 dark:text-neutral-100 truncate">
-                {note.title || 'New Note'}
-              </h4>
-              {widgetPinnedNoteId === note.id && (
-                <span title="Pinned to Home Screen Widget" className="shrink-0 ml-1">
-                  <ListTodo size={12} className="text-apple-yellow dark:text-[#E5A93C]" />
-                </span>
-              )}
+        {isBoard &&
+          (note.isLocked ? (
+            <div className={`aspect-[4/3] rounded-[15px] flex items-center justify-center bg-[#F4EDE0] dark:bg-[#141D27] ${mutedClass}`}>
+              <Lock size={20} strokeWidth={1.6} />
             </div>
-            {/* Gallery Pin Button: Single button for both pinning and unpinning */}
-            {!note.isTrash && (
-              <button
-                onClick={handlePin}
-                title={note.isPinned ? 'Unpin note' : 'Pin note'}
-                className={`p-1 rounded hover:scale-110 active:scale-95 transition-all shrink-0 ${
-                  note.isPinned
-                    ? 'text-apple-yellow dark:text-[#7EAAD0]'
-                    : 'hidden md:inline-flex opacity-0 group-hover:opacity-100 text-neutral-400 hover:text-apple-yellow dark:hover:text-[#7EAAD0]'
-                }`}
-              >
-                <Pin
-                  size={15}
-                  className={note.isPinned ? 'fill-apple-yellow dark:fill-[#7EAAD0] text-apple-yellow dark:text-[#7EAAD0]' : ''}
-                />
-              </button>
-            )}
-          </div>
-          <p className="text-[11px] text-[#485B6D] dark:text-[#A0B5C8] line-clamp-3 leading-relaxed">
-            {note.isLocked ? 'Locked note' : note.plainTextPreview || 'No additional text'}
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between pt-2 border-t border-[#DFD3C0]/50 dark:border-[#223344] text-[10px] text-[#6E7E8E] dark:text-[#8299AD] font-normal">
-          <span>{formatListDate(note.updatedAt)}</span>
-          {/* Desktop-only hover actions */}
-          <div className="hidden md:flex items-center space-x-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            {note.isTrash ? (
-              <button
-                onClick={handleRestore}
-                title="Restore note"
-                className="p-1 rounded hover:scale-110 active:scale-95 hover:text-green-500 text-neutral-400 transition-all"
-              >
-                <RotateCcw size={15} />
-              </button>
-            ) : (
-              <button
-                onClick={handleDelete}
-                title="Delete note"
-                className="p-1 rounded hover:scale-110 active:scale-95 hover:text-red-500 text-neutral-400 transition-all"
-              >
-                <Trash2 size={15} />
-              </button>
-            )}
-          </div>
+          ) : (
+            <BoardPreview value={note.drawingStrokes} />
+          ))}
+        {isSelectionMode && (
+          <span className="absolute top-2.5 right-2.5 rounded-full bg-kyoto-card dark:bg-kyoto-cardDark">
+            <SelectMark isChecked={isChecked} />
+          </span>
+        )}
+        <h4 className={`truncate text-[13px] leading-[18px] font-semibold ${isBoard ? 'mt-2 px-1' : isSelectionMode ? 'pr-7' : ''}`}>
+          {note.title || (isBoard ? 'Whiteboard' : 'New Note')}
+        </h4>
+        {!isBoard && <p className={`mt-0.5 line-clamp-3 break-words text-xs leading-4 ${muted}`}>{preview}</p>}
+        <div className={`relative flex items-center gap-1.5 text-[11px] leading-4 ${isBoard ? 'mt-0.5 px-1' : 'mt-auto pt-1'} ${muted}`}>
+          {note.isPinned && !note.isTrash && <Pin size={11} fill="currentColor" aria-label="Pinned" className="shrink-0" />}
+          {note.isLocked && !isBoard && <Lock size={11} aria-label="Locked" className="shrink-0" />}
+          <span className="truncate">{formatShortDate(note.updatedAt)}</span>
+          {!isSelectionMode && <HoverActions note={note} className="absolute right-0 -bottom-1" />}
         </div>
       </div>
     );
   }
 
-  // Standard List View Card (Apple Notes style with mobile swipe actions)
-  return (
-    <div className="relative overflow-hidden rounded-xl">
-      <SwipeActions note={note} offset={swipeOffset} />
+  const tasks = showProgress && !note.isLocked ? parseChecklist(note.content).tasks : [];
+  const done = tasks.filter((t) => t.checked).length;
+  const next = tasks.find((t) => !t.checked);
 
-      {/* Foreground Note Card */}
+  return (
+    <div className="relative overflow-hidden border-b last:border-b-0 border-kyoto-line dark:border-kyoto-lineDark">
+      <SwipeActions note={note} offset={swipeOffset} />
       <div
         {...swipeHandlers}
+        {...selectProps}
         style={{
-          transform: `translateX(${swipeOffset}px)`,
+          transform: swipeOffset ? `translateX(${swipeOffset}px)` : undefined,
           transition: isSwiping ? 'none' : 'transform 0.22s cubic-bezier(0.2, 0.9, 0.3, 1)',
         }}
-        className={`group relative px-3 py-2.5 rounded-xl transition-colors cursor-pointer select-none active:scale-[0.99] flex items-center border ${
-          isSelectionMode
-            ? isChecked
-              ? 'border-2 border-apple-yellow dark:border-[#7EAAD0] bg-apple-yellowLight dark:bg-[#203448] shadow-xs text-neutral-900 dark:text-[#E8EEF3]'
-              : 'border-2 border-transparent bg-[#F6EFE4] dark:bg-[#16202A] hover:bg-[#EBE2D3] dark:hover:bg-[#202D3A] text-neutral-900 dark:text-neutral-100'
-            : isSelected
-            ? 'border-transparent bg-apple-yellow dark:bg-[#253D56] text-white shadow-sm'
-            : 'border-transparent bg-[#F6EFE4] dark:bg-[#16202A] hover:bg-[#EBE2D3] dark:hover:bg-[#202D3A] text-[#1C2B36] dark:text-[#E8EEF3]'
+        className={`group relative px-3.5 py-2.5 flex items-center gap-2.5 select-none cursor-pointer ${
+          isOpen
+            ? openClass
+            : `text-kyoto-ink dark:text-kyoto-inkDark hover:bg-[#F5EEE1] dark:hover:bg-[#223040] ${
+                swipeOffset ? 'bg-kyoto-card dark:bg-kyoto-cardDark' : isSelectionMode && isChecked ? 'bg-[#F5EEE1] dark:bg-[#223040]' : ''
+              }`
         }`}
       >
-      {/* Checkbox circle when in multi-select mode */}
-      {isSelectionMode && (
-        <div className="mr-3 shrink-0 flex items-center justify-center">
-          {isChecked ? (
-            <div className="w-5 h-5 rounded-full bg-apple-yellow dark:bg-[#345A7D] flex items-center justify-center text-white shadow-xs">
-              <Check size={12} strokeWidth={3} />
-            </div>
-          ) : (
-            <div className="w-5 h-5 rounded-full border-2 border-[#DFD3C0] dark:border-[#223344] bg-[#FAF6EF]/60 dark:bg-[#1C2733]/60" />
-          )}
-        </div>
-      )}
-
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center justify-between mb-0.5">
-          <div className="flex items-center space-x-1.5 min-w-0 pr-2">
-            {noteKind(note) === 'whiteboard' && (
-              <Shapes size={13} aria-label="Whiteboard" className="shrink-0 opacity-70" />
-            )}
-            {note.isLocked && (
-              <Lock
-                size={12}
-                className={`shrink-0 ${
-                  !isSelectionMode && isSelected
-                    ? 'text-white'
-                    : 'text-amber-600 dark:text-amber-400'
-                }`}
-              />
-            )}
-            <h4
-              className={`font-semibold text-xs leading-snug truncate ${
-                !isSelectionMode && isSelected ? 'text-white' : 'text-[#1C2B36] dark:text-[#E8EEF3]'
-              }`}
-            >
+        {isSelectionMode && <SelectMark isChecked={isChecked} />}
+        {!isSelectionMode && tasks.length > 0 && <ProgressRing done={done} total={tasks.length} size={30} isOnDark={isOpen} />}
+        <div className="flex-1 min-w-0 space-y-0.5">
+          <div className="relative flex items-center justify-between gap-2.5">
+            <h4 className={`min-w-0 truncate text-[13px] leading-[18px] font-semibold ${isSelectionMode ? '' : 'group-hover:pr-4'}`}>
               {note.title || 'New Note'}
             </h4>
+            <span className={`shrink-0 flex items-center gap-1.5 text-[11px] transition-opacity ${isSelectionMode ? '' : 'group-hover:opacity-0'} ${muted}`}>
+              {widgetPinnedNoteId === note.id && <ListTodo size={12} aria-label="Shown in the widget" />}
+              {/* Otherwise it's already under Pinned */}
+              {note.isPinned && !note.isTrash && searchQuery.trim() && <Pin size={11} fill="currentColor" aria-label="Pinned" />}
+              {isBoard && <Shapes size={12} aria-label="Whiteboard" />}
+              {note.isLocked && <Lock size={11} aria-label="Locked" />}
+              {tasks.length > 0 ? `${done} of ${tasks.length}` : formatShortDate(note.updatedAt)}
+            </span>
+            {!isSelectionMode && <HoverActions note={note} className="absolute -right-1 -top-[3px]" />}
           </div>
-          <div className="flex items-center space-x-1 shrink-0">
-            {/* Desktop-only hover actions (hidden on mobile to prevent misclicks) */}
-            <div
-              className={`hidden md:flex items-center opacity-0 group-hover:opacity-100 transition-opacity ${
-                !isSelectionMode && isSelected ? 'text-white' : 'text-neutral-400'
-              }`}
-            >
-              {note.isTrash ? (
-                <button
-                  onClick={handleRestore}
-                  title="Restore note"
-                  className="p-1 hover:scale-110 active:scale-95 hover:text-green-500 transition-all"
-                >
-                  <RotateCcw size={15} />
-                </button>
-              ) : (
-                <button
-                  onClick={handleDelete}
-                  title="Delete note"
-                  className="p-1 hover:scale-110 active:scale-95 hover:text-red-500 transition-all"
-                >
-                  <Trash2 size={15} />
-                </button>
-              )}
-            </div>
-
-            {/* Pin Button: Single button for both pinning and unpinning */}
-            {!note.isTrash && (
-              <button
-                onClick={handlePin}
-                title={note.isPinned ? 'Unpin note' : 'Pin note'}
-                className={`p-1 rounded hover:scale-110 active:scale-95 transition-all ${
-                  note.isPinned
-                    ? !isSelectionMode && isSelected
-                      ? 'text-white'
-                      : 'text-apple-yellow dark:text-[#7EAAD0]'
-                    : `hidden md:inline-flex opacity-0 group-hover:opacity-100 ${
-                        !isSelectionMode && isSelected
-                          ? 'text-white/80 hover:text-white'
-                          : 'text-[#8A9BA8] dark:text-[#6E8092] hover:text-apple-yellow dark:hover:text-[#7EAAD0]'
-                      }`
-                }`}
-              >
-                <Pin
-                  size={15}
-                  className={
-                    note.isPinned
-                      ? !isSelectionMode && isSelected
-                        ? 'fill-white text-white'
-                        : 'fill-apple-yellow text-apple-yellow dark:fill-[#7EAAD0] dark:text-[#7EAAD0]'
-                      : ''
-                  }
-                />
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="flex items-baseline space-x-1.5 text-[11px] leading-4 overflow-hidden">
-          <span
-            className={`shrink-0 font-normal ${
-              !isSelectionMode && isSelected
-                ? 'text-white/70'
-                : 'text-[#6E7E8E] dark:text-[#8299AD]'
-            }`}
-          >
-            {formatListDate(note.updatedAt)}
-          </span>
-          <span
-            className={`truncate ${
-              !isSelectionMode && isSelected
-                ? 'text-white/75'
-                : 'text-[#485B6D] dark:text-[#A0B5C8]'
-            } ${note.isLocked && !unlockedNoteIds.has(note.id) ? 'italic opacity-85' : ''}`}
-          >
-            {(() => {
-              if (note.isLocked) {
-                return unlockedNoteIds.has(note.id) ? 'Unlocked' : 'Locked note';
-              }
-              const isChecklist = isChecklistNote(note);
-              if (isChecklist) {
-                const totalTasks = (note.content?.match(/data-type="taskItem"/g) || []).length;
-                const completedTasks = (note.content?.match(/data-checked="true"/g) || []).length;
-                if (totalTasks > 0) {
-                  return `✓ ${completedTasks}/${totalTasks} completed`;
-                }
-              }
-              return note.plainTextPreview || 'No additional text';
-            })()}
-          </span>
+          <p className={`truncate text-xs leading-4 ${muted}`}>
+            {tasks.length > 0 ? (next ? `Next: ${next.text}` : 'All done') : preview}
+          </p>
         </div>
       </div>
     </div>
-  </div>
-);
+  );
 };
-

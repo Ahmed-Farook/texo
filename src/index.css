@@ -116,15 +116,13 @@
   color: #1C2B36;
 }
 
-/* Phones: a lighter title. Size, line height and width stay the same (regular letters are narrower, so they sit
-   less tightly), because drawings are placed on top of the text and must still line up with it. */
-@media (max-width: 767.98px), (max-width: 959.98px) and (max-height: 500.98px) and (pointer: coarse) {
-  .tiptap > h1:first-child,
-  .tiptap > h1:first-of-type,
-  .tiptap h1:first-of-type {
-    font-weight: 400;
-    letter-spacing: 0.01em;
-  }
+/* A light title. Regular letters are narrower than the bold ones it used to have, so they sit less tightly:
+   drawings are placed on top of the text, and titles must wrap where they did. */
+.tiptap > h1:first-child,
+.tiptap > h1:first-of-type,
+.tiptap h1:first-of-type {
+  font-weight: 400;
+  letter-spacing: 0.01em;
 }
 
 /* Ensure whatever block immediately follows the title heading has clear separation */
@@ -677,40 +675,18 @@ mark {
    Subtle Apple Notes Paper Texture (Applied cleanly to all notes)
    ========================================================================== */
 .apple-paper-bg {
-  background-color: #FAF6EF;
-  background-image:
-    radial-gradient(ellipse at 50% 0%, rgba(255, 255, 255, 0.45) 0%, rgba(250, 246, 239, 0) 70%),
-    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paperNoise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paperNoise)' opacity='0.032'/%3E%3C/svg%3E");
-  background-repeat: no-repeat, repeat;
-  background-size: 100% 100%, 180px 180px;
+  background-color: #FDFAF4;
 }
-
 .dark .apple-paper-bg {
-  background-color: #131B24;
-  background-image:
-    radial-gradient(ellipse at 50% 0%, rgba(42, 68, 95, 0.14) 0%, rgba(19, 27, 36, 0) 70%),
-    url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='paperNoiseDark'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paperNoiseDark)' opacity='0.03'/%3E%3C/svg%3E");
-  background-repeat: no-repeat, repeat;
-  background-size: 100% 100%, 180px 180px;
+  background-color: #1B2632;
 }
 
-@media (max-width: 767.98px), (max-width: 959.98px) and (max-height: 500.98px) and (pointer: coarse) {
-  .apple-paper-bg {
-    background-color: #FDFAF4;
-    background-image: none;
-  }
-  .dark .apple-paper-bg {
-    background-color: #1B2632;
-    background-image: none;
-  }
-
-  /* Empty circles stay easy to see on the plain card */
-  ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
-    border-color: #A89A82;
-  }
-  .dark ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
-    border-color: #7089A0;
-  }
+/* Empty circles stay easy to see on the plain card */
+ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
+  border-color: #A89A82;
+}
+.dark ul[data-type="taskList"] li > label input[type="checkbox"]:not(:checked) {
+  border-color: #7089A0;
 }
 
 /* ==========================================================================

@@ -39,7 +39,7 @@ const solid = (children: React.ReactNode): NavIcon => ({ size }) => (
 );
 const cutout = 'fill-none stroke-kyoto-card dark:stroke-kyoto-cardDark';
 
-const solidIcons: Record<MobileTab, NavIcon> = {
+export const solidIcons: Record<MobileTab, NavIcon> = {
   notes: solid(
     <>
       <path d="M6 2h8.5L20 7.5V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z" />

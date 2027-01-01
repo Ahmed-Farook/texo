@@ -412,10 +412,10 @@ export const Layout: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col h-[100dvh] min-h-[100dvh] w-screen overflow-hidden bg-[#F7F2EA] dark:bg-[#131B24] phone:bg-kyoto-page dark:phone:bg-kyoto-pageDark font-sans pb-[env(safe-area-inset-bottom,0px)]">
+    <div className="flex flex-col h-[100dvh] min-h-[100dvh] w-screen overflow-hidden bg-kyoto-page dark:bg-kyoto-pageDark font-sans pb-[env(safe-area-inset-bottom,0px)]">
       {/* Shared Note Loading / Error Full-Screen State */}
       {(sharedNoteLoading || sharedNoteError) && (
-        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-[#F7F2EA] dark:bg-[#131B24]">
+        <div className="fixed inset-0 z-[200] flex items-center justify-center bg-kyoto-page dark:bg-kyoto-pageDark">
           <div className="text-center space-y-3 p-6 max-w-sm">
             {sharedNoteLoading ? (
               <>
@@ -486,13 +486,14 @@ export const Layout: React.FC = () => {
           {/* Draggable Divider Splitter Bar with Col-Resize Cursor */}
           <div
             onMouseDown={handleResizeStart}
-            className="w-1.5 hover:w-2 -ml-1 hover:-ml-1.5 z-20 cursor-col-resize select-none transition-all flex items-center justify-center group hover:bg-apple-yellow/40 dark:hover:bg-[#7EAAD0]/40"
+            className="w-2 -ml-2 mb-3 z-20 shrink-0 cursor-col-resize select-none flex items-center justify-center group"
             title="Drag to resize notes list"
           >
-            <div className="w-0.5 h-8 rounded-full bg-black/10 dark:bg-white/10 group-hover:bg-apple-yellow dark:group-hover:bg-[#7EAAD0] transition-colors" />
+            <div className="w-1 h-10 rounded-full group-hover:bg-[#C2B5A1] dark:group-hover:bg-[#4B6075] transition-colors" />
           </div>
 
-          {/* Pane 3: Rich Text Editor */}
+          {/* Pane 3: the open note, as a sheet on the page */}
+          <div className="flex flex-1 min-w-0 pr-3 pb-3">
           {(isDesktop && boardPane) || (
           <Editor
             showToolbar={showFormatToolbar}
@@ -501,6 +502,7 @@ export const Layout: React.FC = () => {
             }}
           />
           )}
+          </div>
         </div>
 
         {/* Mobile / Android Responsive Layout */}

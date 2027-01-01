@@ -18,6 +18,9 @@ import { triggerHaptic } from '../../utils/haptics';
 import type { Folder as FolderType } from '../../types/note';
 import { DeleteFolderModal } from '../common/DeleteFolderModal';
 import { noteKind } from '../../utils/lockedNote';
+import { solidIcons } from '../Mobile/MobileNav';
+
+const SolidTrash: React.FC<{ size: number }> = ({ size }) => <Trash size={size} strokeWidth={1.9} fill="currentColor" />;
 
 interface FolderListProps {
   onCheckUpdates?: () => void;
@@ -152,81 +155,59 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
     }
   };
 
+  const rowClass = (isOpen: boolean) =>
+    `h-9 px-3 rounded-[13px] flex items-center justify-between text-[13px] transition-colors ${
+      isOpen
+        ? 'bg-kyoto-card dark:bg-kyoto-cardDark font-semibold text-kyoto-ink dark:text-kyoto-inkDark'
+        : 'text-kyoto-ink dark:text-[#CBD8E3] hover:bg-kyoto-card/50 dark:hover:bg-kyoto-cardDark/60'
+    }`;
+  const iconClass = (isOpen: boolean) =>
+    `shrink-0 flex ${isOpen ? 'text-apple-yellow dark:text-[#A8CEF0]' : 'text-kyoto-muted dark:text-kyoto-mutedDark'}`;
+  const countClass = 'text-xs font-normal tabular-nums text-kyoto-muted dark:text-kyoto-mutedDark';
+
+  const sectionRow = (
+    id: string,
+    label: string,
+    Icon: typeof FolderIcon,
+    SolidIcon: React.FC<{ size: number }>,
+    total: number
+  ) => {
+    const isOpen = selectedFolderId === id;
+    return (
+      <button
+        type="button"
+        aria-current={isOpen ? 'page' : undefined}
+        onClick={() => {
+          triggerHaptic();
+          setSelectedFolderId(id);
+        }}
+        className={`w-full ${rowClass(isOpen)}`}
+      >
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className={iconClass(isOpen)}>{isOpen ? <SolidIcon size={17} /> : <Icon size={17} strokeWidth={1.9} />}</span>
+          <span className="truncate">{label}</span>
+        </span>
+        <span className={countClass}>{total}</span>
+      </button>
+    );
+  };
+
   return (
-    <aside className="w-56 bg-[#EFE7D8] dark:bg-[#101720] border-r border-apple-border dark:border-apple-borderDark h-full flex flex-col justify-between select-none shrink-0 text-sm relative">
-      <div className="overflow-y-auto px-2 py-3 space-y-4 flex-1">
+    <aside className="w-56 bg-kyoto-page dark:bg-kyoto-pageDark h-full flex flex-col justify-between select-none shrink-0 text-sm relative">
+      <div className="overflow-y-auto px-3 py-2 space-y-5 flex-1">
         {/* Main Notes & Checklists Section */}
         <div>
-          <div className="px-2 pb-1 text-[11px] font-semibold tracking-wider text-[#5A6E82] dark:text-[#8AA0B4] uppercase">
-            Library
-          </div>
           <div className="space-y-0.5">
-            <button
-              onClick={() => {
-                triggerHaptic();
-                setSelectedFolderId('default');
-              }}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                selectedFolderId === 'default'
-                  ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
-                  : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-              }`}
-            >
-              <div className="flex items-center space-x-2 truncate">
-                <FolderIcon size={15} className={selectedFolderId === 'default' ? 'text-white' : 'text-[#395060] dark:text-[#7EAAD0]'} />
-                <span className="truncate">Notes</span>
-              </div>
-              <span className={`text-[11px] ${selectedFolderId === 'default' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0] font-medium'}`}>
-                {defaultNotesCount}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                triggerHaptic();
-                setSelectedFolderId('checklists');
-              }}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                selectedFolderId === 'checklists'
-                  ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
-                  : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-              }`}
-            >
-              <div className="flex items-center space-x-2 truncate">
-                <ListTodo size={15} className={selectedFolderId === 'checklists' ? 'text-white' : 'text-[#395060] dark:text-[#7EAAD0]'} />
-                <span className="truncate">Checklists</span>
-              </div>
-              <span className={`text-[11px] ${selectedFolderId === 'checklists' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0] font-medium'}`}>
-                {checklistsCount}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                triggerHaptic();
-                setSelectedFolderId('whiteboards');
-              }}
-              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-                selectedFolderId === 'whiteboards'
-                  ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
-                  : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-              }`}
-            >
-              <div className="flex items-center space-x-2 truncate">
-                <Shapes size={15} className={selectedFolderId === 'whiteboards' ? 'text-white' : 'text-[#395060] dark:text-[#7EAAD0]'} />
-                <span className="truncate">Whiteboards</span>
-              </div>
-              <span className={`text-[11px] ${selectedFolderId === 'whiteboards' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0] font-medium'}`}>
-                {whiteboardsCount}
-              </span>
-            </button>
+            {sectionRow('default', 'Notes', FileText, solidIcons.notes, defaultNotesCount)}
+            {sectionRow('checklists', 'Checklists', ListTodo, solidIcons.checklists, checklistsCount)}
+            {sectionRow('whiteboards', 'Whiteboards', Shapes, solidIcons.whiteboards, whiteboardsCount)}
           </div>
         </div>
 
         {/* Custom Folders Group */}
         <div>
-          <div className="flex items-center justify-between px-2 pb-1">
-            <span className="text-[11px] font-semibold tracking-wider text-[#5A6E82] dark:text-[#8AA0B4] uppercase">
+          <div className="flex items-center justify-between pl-3 pr-2 pb-1.5">
+            <span className="text-xs font-semibold text-kyoto-ink dark:text-kyoto-inkDark">
               Folders
             </span>
             <div className="flex items-center space-x-1">
@@ -237,7 +218,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                     setIsFolderSelectionMode(prev => !prev);
                     setSelectedFolderIds([]);
                   }}
-                  className="text-[11px] font-semibold text-apple-yellow hover:text-apple-yellowHover dark:text-[#7EAAD0] dark:hover:text-[#9DC3E6] px-1 py-0.5 rounded transition-colors"
+                  className="text-xs font-medium text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark px-1 py-0.5 transition-colors"
                 >
                   {isFolderSelectionMode ? 'Done' : 'Select'}
                 </button>
@@ -251,7 +232,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                   title="Add New Folder"
                   className="text-[#5A6E82] hover:text-[#213A50] dark:text-[#8AA0B4] dark:hover:text-[#E8EEF3] p-0.5 rounded"
                 >
-                  <FolderPlus size={14} />
+                  <FolderPlus size={15} />
                 </button>
               )}
             </div>
@@ -285,7 +266,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                   <form
                     key={folder.id}
                     onSubmit={(e) => handleRenameSubmit(folder.id, e)}
-                    className="px-2 py-1 flex items-center space-x-1 bg-[#FAF6EF] dark:bg-[#1C2733] rounded-md border border-apple-yellow dark:border-[#7EAAD0]"
+                    className="h-9 px-2 flex items-center space-x-1 bg-kyoto-card dark:bg-kyoto-cardDark rounded-[13px] border border-[#C2B5A1] dark:border-[#4B708B]"
                   >
                     <input
                       type="text"
@@ -298,7 +279,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                           setEditingFolderName('');
                         }
                       }}
-                      className="w-full text-xs px-1.5 py-0.5 rounded bg-transparent text-[#1C2B36] dark:text-[#E8EEF3] outline-none"
+                      className="w-full text-[13px] px-1.5 py-0.5 rounded bg-transparent text-[#1C2B36] dark:text-[#E8EEF3] outline-none"
                     />
                     <button
                       type="submit"
@@ -339,15 +320,8 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                       y: e.clientY,
                     });
                   }}
-                  className={`group flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer select-none ${
-                    isFolderSelectionMode
-                      ? isChecked
-                        ? 'bg-[#E5DCCB] dark:bg-[#203448] font-medium'
-                        : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-                      : isSelected
-                      ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
-                      : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-                  }`}
+                  aria-current={isSelected && !isFolderSelectionMode ? 'page' : undefined}
+                  className={`group cursor-pointer select-none ${rowClass(isFolderSelectionMode ? isChecked : isSelected)}`}
                   onClick={() => {
                     if (isFolderSelectionMode) {
                       toggleSelectFolder(folder.id);
@@ -362,7 +336,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                     }
                   }}
                 >
-                  <div className="flex items-center space-x-2 truncate flex-1">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
                     {isFolderSelectionMode ? (
                       <div
                         className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 border transition-all ${
@@ -374,17 +348,16 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                         {isChecked && <Check size={9} strokeWidth={3} />}
                       </div>
                     ) : (
-                      <FolderIcon
-                        size={15}
-                        className={isSelected ? 'text-white' : 'text-[#395060] dark:text-[#7EAAD0]'}
-                      />
+                      <span className={iconClass(isSelected)}>
+                        <FolderIcon size={17} strokeWidth={1.9} fill={isSelected ? 'currentColor' : 'none'} />
+                      </span>
                     )}
                     <span className="truncate">{folder.name}</span>
                   </div>
 
                   <div className="flex items-center space-x-1 shrink-0">
                     {!isFolderSelectionMode && (
-                      <div className="flex items-center space-x-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="hidden group-hover:flex group-focus-within:flex items-center">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
@@ -393,9 +366,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                             setEditingFolderName(folder.name);
                           }}
                           title="Rename Folder"
-                          className={`p-1 rounded hover:scale-110 active:scale-95 transition-all ${
-                            isSelected ? 'text-white/80 hover:text-white' : 'text-neutral-400 hover:text-[#213A50] dark:hover:text-[#7EAAD0]'
-                          }`}
+                          className="p-1 rounded active:scale-95 transition text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark"
                         >
                           <Pencil size={13} />
                         </button>
@@ -410,18 +381,14 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                             });
                           }}
                           title="Delete Folder"
-                          className="p-1 rounded hover:text-red-500 hover:scale-110 active:scale-95 transition-all text-neutral-400"
+                          className="p-1 rounded active:scale-95 transition text-kyoto-muted dark:text-kyoto-mutedDark hover:text-red-500"
                         >
                           <Trash2 size={13} />
                         </button>
                       </div>
                     )}
                     <span
-                      className={`text-[11px] min-w-[14px] text-right font-mono font-medium ${
-                        isSelected && !isFolderSelectionMode
-                          ? 'text-white/80'
-                          : 'text-[#485B6D] dark:text-[#95ACC0]'
-                      }`}
+                      className={`min-w-[14px] text-right ${countClass}`}
                     >
                       {getFolderCount(folder.id)}
                     </span>
@@ -432,7 +399,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
 
             {/* Inline add folder form */}
             {isAddingFolder && (
-              <form onSubmit={handleCreateFolder} className="px-2 py-1.5 flex items-center space-x-1.5 bg-[#FAF6EF] dark:bg-[#1C2733] rounded-lg border border-[#DFD3C0] dark:border-[#2D435A]">
+              <form onSubmit={handleCreateFolder} className="h-9 px-2 flex items-center space-x-1 bg-kyoto-card dark:bg-kyoto-cardDark rounded-[13px] border border-[#C2B5A1] dark:border-[#4B708B]">
                 <input
                   type="text"
                   autoFocus
@@ -445,7 +412,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
                       setNewFolderName('');
                     }
                   }}
-                  className="w-full text-xs px-1.5 py-0.5 rounded bg-transparent outline-none text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/70 dark:placeholder-[#8AA0B4]/60"
+                  className="w-full text-[13px] px-1.5 py-0.5 rounded bg-transparent outline-none text-[#1C2B36] dark:text-[#E8EEF3] placeholder-[#5A6E82]/70 dark:placeholder-[#8AA0B4]/60"
                 />
                 <button
                   type="submit"
@@ -477,31 +444,13 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
 
         {/* Recently Deleted */}
         <div>
-          <button
-            onClick={() => {
-              triggerHaptic();
-              setSelectedFolderId('trash');
-            }}
-            className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs transition-colors ${
-              selectedFolderId === 'trash'
-                ? 'bg-apple-yellow dark:bg-[#253D56] text-white font-medium shadow-xs'
-                : 'text-[#1C2B36] dark:text-[#CBD8E3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530]'
-            }`}
-          >
-            <div className="flex items-center space-x-2 truncate">
-              <Trash size={15} className={selectedFolderId === 'trash' ? 'text-white' : 'text-[#5A6E82] dark:text-[#8AA0B4]'} />
-              <span className="truncate">Recently Deleted</span>
-            </div>
-            <span className={`text-[11px] font-medium ${selectedFolderId === 'trash' ? 'text-white/80' : 'text-[#485B6D] dark:text-[#95ACC0]'}`}>
-              {trashCount}
-            </span>
-          </button>
+          {sectionRow('trash', 'Recently Deleted', Trash, SolidTrash, trashCount)}
         </div>
       </div>
 
       {/* Selection Mode Bottom Action Bar */}
       {isFolderSelectionMode && (
-        <div className="p-2 border-t border-apple-border dark:border-apple-borderDark bg-[#FAF6EF] dark:bg-[#131B24] flex items-center justify-between text-xs">
+        <div className="mx-3 mb-2 p-1.5 rounded-full bg-kyoto-card dark:bg-kyoto-cardDark flex items-center justify-between text-xs">
           <button
             disabled={selectedFolderIds.length !== 1}
             onClick={handleRenameSelected}
@@ -522,14 +471,14 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
       )}
 
       {/* Bottom Action: Software Update / Version Info */}
-      <div className="p-2 border-t border-apple-border dark:border-apple-borderDark">
+      <div className="px-3 pb-3 pt-1">
         <button
           onClick={() => {
             triggerHaptic();
             onCheckUpdates?.();
           }}
           title="Check for software updates"
-          className="w-full flex items-center justify-between px-2 py-1.5 rounded-md text-xs text-[#4A5D6E] dark:text-[#A9BCCD] hover:text-[#1C2B36] dark:hover:text-[#E8EEF3] hover:bg-[#E5DCCB] dark:hover:bg-[#1A2530] transition-colors"
+          className="w-full flex items-center justify-between px-3 h-8 rounded-[13px] text-xs text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark hover:bg-kyoto-card/50 dark:hover:bg-kyoto-cardDark/60 transition-colors"
         >
           <span>texō {CURRENT_VERSION}</span>
           {hasUpdate ? (
@@ -548,7 +497,7 @@ export const FolderList: React.FC<FolderListProps> = ({ onCheckUpdates, hasUpdat
             top: `${Math.min(contextMenu.y, window.innerHeight - 130)}px`,
             left: `${Math.min(contextMenu.x, window.innerWidth - 160)}px`,
           }}
-          className="z-50 w-36 bg-[#FAF6EF] dark:bg-[#1A2532] border border-[#DFD3C0] dark:border-[#2D435A] rounded-lg shadow-xl py-1 text-xs divide-y divide-[#DFD3C0]/40 dark:divide-[#2D435A] animate-in fade-in zoom-in-95 duration-100"
+          className="z-50 w-40 overflow-hidden bg-kyoto-card dark:bg-kyoto-cardDark border border-kyoto-line dark:border-kyoto-lineDark rounded-[16px] shadow-xl py-1 text-[13px] animate-in fade-in zoom-in-95 duration-100"
           onClick={(e) => e.stopPropagation()}
         >
           <button

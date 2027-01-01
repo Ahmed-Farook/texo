@@ -121,6 +121,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
     };
   }, [showExportMenu, showLockMenu]);
 
+  // Whiteboards always show as pictures
+  const isBoards = selectedFolderId === 'whiteboards';
+  const shownView = isBoards ? 'gallery' : viewMode;
+
   const noteToExport = activeNote;
   // Inside a note on a phone, every action lives in the NoteMenu instead of a row of icons
   const inMobileNote = mobileView === 'editor';
@@ -143,7 +147,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
   };
 
   return (
-    <header className={`${inMobileNote ? '' : 'phone:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] phone:h-[calc(64px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] phone:border-b-0 phone:!bg-kyoto-page dark:phone:!bg-kyoto-pageDark border-b border-apple-border dark:border-apple-borderDark bg-[#F2ECE0]/95 dark:bg-[#151E28]/95 backdrop-blur-md flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
+    <header className={`${inMobileNote ? '' : 'phone:hidden'} min-h-[48px] h-[calc(48px+env(safe-area-inset-top,0px))] phone:h-[calc(64px+env(safe-area-inset-top,0px))] pt-[env(safe-area-inset-top,0px)] bg-kyoto-page dark:bg-kyoto-pageDark flex items-center justify-between px-3 pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] shrink-0 select-none transition-colors [app-region:drag] relative z-40`}>
       {/* Left controls: Traffic light clearance on Mac + navigation */}
       <div className="flex items-center gap-1.5 [app-region:no-drag]">
         {/* Dedicated clearance spacer strictly for macOS window traffic lights */}
@@ -173,35 +177,35 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         <button
           onClick={toggleSidebar}
           title={isSidebarOpen ? 'Hide Folders' : 'Show Folders'}
-          className={`hidden md:flex p-1.5 rounded-md hover:bg-[#E5DCCB] dark:hover:bg-[#1C2733] text-[#5A6D7E] dark:text-[#8AA0B4] transition-colors ${
-            isSidebarOpen ? 'bg-[#E5DCCB]/80 dark:bg-[#1E2D3B] text-[#213A50] dark:text-[#E8EEF3]' : ''
-          }`}
+          aria-pressed={isSidebarOpen}
+          className="hidden md:flex w-9 h-9 items-center justify-center rounded-full bg-kyoto-card dark:bg-kyoto-cardDark text-kyoto-ink dark:text-kyoto-inkDark active:scale-95 transition-transform"
         >
           <PanelLeft size={18} />
         </button>
 
-        <div className="hidden md:block h-4 w-px bg-[#DFD3C0] dark:bg-[#223344] mx-1" />
 
         {/* View Mode Toggle (Desktop only) */}
-        <div className="hidden md:flex bg-[#E5DCCB] dark:bg-[#1A2530] border border-[#DFD3C0] dark:border-[#223344] rounded-md p-0.5">
+        <div className="hidden md:flex h-9 items-center px-1 rounded-full bg-kyoto-card dark:bg-kyoto-cardDark">
           <button
             onClick={() => setViewMode('list')}
-            title="List View"
-            className={`p-1 rounded text-xs transition-colors ${
-              viewMode === 'list'
-                ? 'bg-[#FAF6EF] dark:bg-[#25394C] text-[#213A50] dark:text-[#E8EEF3] shadow-xs'
-                : 'text-[#6E7E8E] dark:text-[#7A8F9F] hover:text-[#213A50] dark:hover:text-white'
+            disabled={isBoards}
+            title={isBoards ? 'Whiteboards are always shown as pictures' : 'List View'}
+            className={`w-8 h-7 flex items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+              shownView === 'list'
+                ? 'bg-kyoto-page dark:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark disabled:opacity-40'
             }`}
           >
             <ListIcon size={15} />
           </button>
           <button
             onClick={() => setViewMode('gallery')}
+            disabled={isBoards}
             title="Gallery View"
-            className={`p-1 rounded text-xs transition-colors ${
-              viewMode === 'gallery'
-                ? 'bg-[#FAF6EF] dark:bg-[#25394C] text-[#213A50] dark:text-[#E8EEF3] shadow-xs'
-                : 'text-[#6E7E8E] dark:text-[#7A8F9F] hover:text-[#213A50] dark:hover:text-white'
+            className={`w-8 h-7 flex items-center justify-center rounded-full transition-colors disabled:cursor-default ${
+              shownView === 'gallery'
+                ? 'bg-kyoto-page dark:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark disabled:opacity-40'
             }`}
           >
             <LayoutGrid size={15} />
@@ -235,12 +239,14 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           }}
         />
 
+        {/* On computers these sit together in one rounded bar */}
+        <div className="contents md:flex md:items-center md:h-9 md:px-0.5 md:rounded-full md:bg-kyoto-card dark:md:bg-kyoto-cardDark">
         {/* Import button */}
         <button
           type="button"
           onClick={() => importInputRef.current?.click()}
           title="Import Notes (.txt, .md, .zip)"
-          className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+          className={`${hideInMobileNote} w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors active:scale-95`}
         >
           <Upload size={17} />
         </button>
@@ -255,15 +261,15 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             }}
             disabled={!noteToExport}
             title={noteToExport ? 'Export note' : 'Select a note to export'}
-            className="p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 disabled:opacity-30 disabled:pointer-events-none transition-colors active:scale-95"
+            className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark disabled:opacity-30 disabled:pointer-events-none transition-colors active:scale-95"
           >
             <Download size={17} />
           </button>
 
           {showExportMenu && noteToExport && (
-            <div className="absolute right-0 top-full mt-1.5 w-48 bg-[#FAF6EF] dark:bg-[#1C2733] rounded-xl shadow-2xl border border-apple-border dark:border-apple-borderDark py-1.5 z-50 text-xs backdrop-blur-md animate-in fade-in zoom-in-95 duration-100">
-              <div className="px-3 py-1 font-semibold text-[#5A6E82] dark:text-[#8AA0B4] uppercase tracking-wider text-[10px]">
-                Export Note As
+            <div className="absolute right-0 top-full mt-1.5 w-48 bg-kyoto-card dark:bg-kyoto-cardDark rounded-[18px] overflow-hidden shadow-xl border border-kyoto-line dark:border-kyoto-lineDark py-1.5 z-50 text-[13px] animate-in fade-in zoom-in-95 duration-100">
+              <div className="px-3 py-1 text-xs text-kyoto-muted dark:text-kyoto-mutedDark">
+                Export as
               </div>
               {(isWhiteboardNote(noteToExport)
                 ? [['pdf', 'Picture (.png)'] as const]
@@ -282,7 +288,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                     setShowExportMenu(false);
                     await exportCurrentNote(format, noteToExport);
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 transition-colors"
+                  className="w-full text-left px-3 py-2 hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark transition-colors"
                 >
                   {label}
                 </button>
@@ -296,7 +302,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           <button
             type="button"
             onClick={saveSharedPreviewToNotes}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-apple-yellow hover:bg-apple-yellowHover text-white font-semibold text-xs shadow-xs active:scale-95 transition-all cursor-pointer"
+            className="flex items-center space-x-1.5 px-3 h-8 rounded-full bg-apple-yellow hover:bg-apple-yellowHover text-white font-semibold text-xs active:scale-95 transition-all cursor-pointer"
             title="Save this shared note to your notes"
           >
             <BookmarkPlus size={15} />
@@ -314,7 +320,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               else setIsShareModalOpen(true);
             }}
             title="Share read-only public web link"
-            className={`phone:w-11 phone:h-11 phone:rounded-full phone:flex phone:items-center phone:justify-center phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark phone:text-kyoto-ink dark:phone:text-kyoto-inkDark phone:[&>svg]:w-[19px] phone:[&>svg]:h-[19px] p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+            className={`phone:w-11 phone:h-11 phone:rounded-full phone:flex phone:items-center phone:justify-center phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark phone:text-kyoto-ink dark:phone:text-kyoto-inkDark phone:[&>svg]:w-[19px] phone:[&>svg]:h-[19px] w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors active:scale-95`}
           >
             <Share2 size={17} />
           </button>
@@ -329,7 +335,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               setIsHistoryOpen(true);
             }}
             title="Version history"
-            className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+            className={`${hideInMobileNote} w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors active:scale-95`}
           >
             <History size={17} />
           </button>
@@ -348,10 +354,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                   ? 'Note is unlocked (Click to lock or manage password)'
                   : 'Note is locked (Click to unlock)'
               }
-              className={`p-1.5 rounded-md transition-colors active:scale-95 ${
+              className={`w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark transition-colors active:scale-95 ${
                 activeNote.isLocked
-                  ? 'text-apple-yellow dark:text-[#7EAAD0] bg-apple-yellow/10 dark:bg-[#2C4A68]/30'
-                  : 'hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                  ? 'text-apple-yellow dark:text-[#A8CEF0]'
+                  : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark'
               }`}
             >
               {activeNote.isLocked ? (
@@ -366,7 +372,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
             </button>
 
             {showLockMenu && activeNote.isLocked && unlockedNoteIds.has(activeNote.id) && (
-              <div className="absolute right-0 top-full mt-1.5 w-44 bg-[#FAF6EF] dark:bg-[#1C2733] rounded-xl shadow-2xl border border-apple-border dark:border-apple-borderDark py-1.5 z-50 text-xs backdrop-blur-md animate-in fade-in zoom-in-95 duration-100">
+              <div className="absolute right-0 top-full mt-1.5 w-44 bg-kyoto-card dark:bg-kyoto-cardDark rounded-[18px] overflow-hidden shadow-xl border border-kyoto-line dark:border-kyoto-lineDark py-1.5 z-50 text-[13px] animate-in fade-in zoom-in-95 duration-100">
                 <button
                   type="button"
                   onClick={() => {
@@ -374,7 +380,7 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
                     setShowLockMenu(false);
                     relockNote(activeNote.id);
                   }}
-                  className="w-full text-left px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-700/60 text-neutral-700 dark:text-neutral-200 font-medium transition-colors flex items-center space-x-2"
+                  className="w-full text-left px-3 py-2 hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark font-medium transition-colors flex items-center space-x-2"
                 >
                   <Lock size={14} />
                   <span>Lock Note Now</span>
@@ -411,20 +417,20 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               ? `Cloud Sync & Account (${user.email}) • Status: ${syncStatus}`
               : 'Sign in to Sync with Cloud'
           }
-          className={`${hideInMobileNote} flex items-center space-x-1 p-1.5 rounded-md transition-colors active:scale-95 ${
+          className={`${hideInMobileNote} relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark transition-colors active:scale-95 ${
             user
               ? syncStatus === 'error'
-                ? 'text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30'
+                ? 'text-red-500'
                 : syncStatus === 'syncing'
-                ? 'text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/30'
-                : 'text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-              : 'text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200 hover:bg-neutral-200 dark:hover:bg-neutral-800'
+                ? 'text-kyoto-muted dark:text-kyoto-mutedDark'
+                : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark'
+              : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark'
           }`}
         >
           <Cloud size={17} />
           {user && (
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
+              className={`absolute bottom-1.5 right-1.5 w-1.5 h-1.5 rounded-full ${
                 syncStatus === 'syncing'
                   ? 'bg-amber-400 animate-ping'
                   : syncStatus === 'error'
@@ -439,9 +445,9 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
         <button
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className={`${hideInMobileNote} p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95`}
+          className={`${hideInMobileNote} w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors active:scale-95`}
         >
-          {theme === 'dark' ? <Sun size={17} className="text-yellow-400" /> : <Moon size={17} />}
+          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
         </button>
 
         {/* Settings (updates, widgets, account) */}
@@ -453,17 +459,17 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
           }}
           title={hasUpdate ? 'Settings (update available)' : 'Settings'}
           aria-label={hasUpdate ? 'Settings, update available' : 'Settings'}
-          className={`relative p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 transition-colors active:scale-95 ${
+          className={`relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark transition-colors active:scale-95 ${
             hideInMobileNote
           }`}
         >
           <Settings size={17} />
           {hasUpdate && (
-            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-[#F2ECE0] dark:ring-[#151E28]" />
+            <span className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-500 ring-2 ring-kyoto-card dark:ring-kyoto-cardDark" />
           )}
         </button>
 
-        <div className="hidden md:block h-4 w-px bg-neutral-300 dark:bg-neutral-700 mx-0.5" />
+        </div>
 
         {inMobileNote && activeNote && (
           <NoteMenu
@@ -507,10 +513,10 @@ export const TopNavbar: React.FC<TopNavbarProps> = ({
               ? 'Cannot create new notes in Recently Deleted'
               : 'Create New Note (Cmd/Ctrl + N)'
           }
-          className={`hidden md:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-md font-medium text-xs transition-all ${
+          className={`hidden md:flex items-center gap-1.5 h-9 px-4 rounded-full font-semibold text-[13px] transition-all ${
             selectedFolderId === 'trash'
-              ? 'bg-[#E5DCCB]/60 dark:bg-[#1C2733]/60 text-[#8A9BA8] dark:text-[#6E8092] cursor-not-allowed border border-[#DFD3C0]/40 dark:border-[#263747]'
-              : 'bg-apple-yellow dark:bg-[#2C4A68] hover:bg-apple-yellowHover dark:hover:bg-[#35587C] active:scale-95 text-white shadow-sm cursor-pointer'
+              ? 'bg-kyoto-card/60 dark:bg-kyoto-cardDark/60 text-[#8A9BA8] dark:text-[#6E8092] cursor-not-allowed'
+              : 'bg-apple-yellow dark:bg-[#A8CEF0] hover:bg-apple-yellowHover dark:hover:bg-[#BBDAF5] active:scale-95 text-white dark:text-kyoto-pageDark'
           }`}
         >
           <SquarePen size={15} />

@@ -454,7 +454,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             }
           }}
           placeholder="To-Do List"
-          className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words font-bold phone:font-normal text-[2rem] sm:text-[2.25rem] text-[#1C2B36] dark:text-[#E8EEF3] tracking-tight placeholder:text-[#8AA0B4]/40 phone:placeholder:text-kyoto-soft leading-[2.5rem]"
+          className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words font-normal text-[2rem] sm:text-[2.25rem] text-[#1C2B36] dark:text-[#E8EEF3] tracking-tight placeholder:text-[#8AA0B4]/40 phone:placeholder:text-kyoto-soft leading-[2.5rem]"
           aria-label="Checklist Title"
         />
       </h1>
@@ -466,7 +466,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             type="button"
             onClick={() => handleAddNewTask()}
             disabled={!adderText.trim()}
-            className="w-[1.15rem] h-[1.15rem] mt-[3px] phone:w-6 phone:h-6 phone:mt-px rounded-full border-[1.5px] border-[#c2b5a1] dark:border-[#3b5062] phone:border-[#A89A82] dark:phone:border-[#7089A0] hover:border-[#213A50] dark:hover:border-[#4B708B] flex-shrink-0 grid place-content-center opacity-60 hover:opacity-100 transition-all cursor-pointer"
+            className="w-[1.15rem] h-[1.15rem] mt-[3px] phone:w-6 phone:h-6 phone:mt-px rounded-full border-[1.5px] border-[#A89A82] dark:border-[#7089A0] hover:border-[#213A50] dark:hover:border-[#4B708B] flex-shrink-0 grid place-content-center opacity-60 hover:opacity-100 transition-all cursor-pointer"
             aria-label="Add task"
             title="Add task"
           />
@@ -489,7 +489,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             }}
             onKeyDown={handleAdderKeyDown}
             placeholder="Type a task and press Enter..."
-            className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] phone:text-base sm:text-base text-[#213A50] dark:text-[#E8EEF3] placeholder:text-[#8AA0B4]/60 dark:placeholder:text-[#52667A]/60 phone:placeholder:text-kyoto-muted dark:phone:placeholder:text-kyoto-mutedDark leading-relaxed"
+            className="w-full p-0 m-0 bg-transparent border-none outline-none resize-none overflow-hidden whitespace-pre-wrap break-words text-[15px] phone:text-base sm:text-base text-[#213A50] dark:text-[#E8EEF3] placeholder:text-kyoto-soft dark:placeholder:text-kyoto-softDark phone:placeholder:text-kyoto-muted dark:phone:placeholder:text-kyoto-mutedDark leading-relaxed"
             aria-label="Add task"
           />
         </div>
@@ -507,7 +507,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
               type="button"
               disabled={isReadOnly}
               onClick={() => handleCompleteTask(task.id)}
-              className="w-[1.15rem] h-[1.15rem] mt-[3px] phone:w-6 phone:h-6 phone:mt-px rounded-full border-[1.5px] border-[#c2b5a1] dark:border-[#3b5062] phone:border-[#A89A82] dark:phone:border-[#7089A0] hover:border-[#213A50] dark:hover:border-[#4B708B] flex-shrink-0 transition-all flex items-center justify-center cursor-pointer"
+              className="w-[1.15rem] h-[1.15rem] mt-[3px] phone:w-6 phone:h-6 phone:mt-px rounded-full border-[1.5px] border-[#A89A82] dark:border-[#7089A0] hover:border-[#213A50] dark:hover:border-[#4B708B] flex-shrink-0 transition-all flex items-center justify-center cursor-pointer"
               aria-label="Mark task as completed"
             />
 
@@ -551,7 +551,7 @@ export const ChecklistEditor: React.FC<ChecklistEditorProps> = ({
             <button
               type="button"
               onClick={() => setIsCompletedCollapsed((prev) => !prev)}
-              className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#6E8092] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[#6E8092] dark:text-[#8AA0B4] hover:text-[#213A50] dark:hover:text-[#E8EEF3] transition-colors cursor-pointer"
               aria-expanded={showCompleted}
             >
               <ChevronDown

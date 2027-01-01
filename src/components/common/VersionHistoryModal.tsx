@@ -76,7 +76,7 @@ export const VersionHistoryModal: React.FC<{ note: Note | null; isOpen: boolean;
         role="dialog"
         aria-modal="true"
         aria-label="Version history"
-        className="w-full max-w-md max-h-[80dvh] flex flex-col bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark text-[#1C2B36] dark:text-[#E8EEF3]"
+        className="w-full max-w-md max-h-[80dvh] flex flex-col bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl text-[#1C2B36] dark:text-[#E8EEF3]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 pl-4 pr-2 py-2 border-b border-apple-border dark:border-apple-borderDark">
@@ -109,7 +109,7 @@ export const VersionHistoryModal: React.FC<{ note: Note | null; isOpen: boolean;
                   restoreNoteVersion(shown);
                   onClose();
                 }}
-                className="w-full h-11 rounded-xl bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold"
+                className="w-full h-11 rounded-full bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold"
               >
                 Restore this version
               </button>

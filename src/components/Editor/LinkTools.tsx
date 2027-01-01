@@ -150,7 +150,7 @@ export const LinkModal: React.FC<{
         aria-label={href ? 'Edit link' : 'Add link'}
         onSubmit={save}
         noValidate
-        className="w-full max-w-sm p-5 space-y-3.5 rounded-2xl bg-[#FAF6EF] dark:bg-[#16202A] border border-apple-border dark:border-apple-borderDark shadow-2xl text-[#1C2B36] dark:text-[#E8EEF3]"
+        className="w-full max-w-sm p-5 space-y-3.5 rounded-[26px] bg-kyoto-card dark:bg-kyoto-cardDark shadow-2xl text-[#1C2B36] dark:text-[#E8EEF3]"
       >
         <h3 className="text-base font-semibold">{href ? 'Edit link' : 'Add link'}</h3>
         <label className="block space-y-1 text-sm">
@@ -185,7 +185,7 @@ export const LinkModal: React.FC<{
           <button type="button" onClick={onClose} className="flex-1 h-11 rounded-xl border border-[#DFD3C0] dark:border-[#2C4054] text-sm font-semibold">
             Cancel
           </button>
-          <button type="submit" className="flex-1 h-11 rounded-xl bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold">
+          <button type="submit" className="flex-1 h-11 rounded-full bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold">
             Save
           </button>
         </div>

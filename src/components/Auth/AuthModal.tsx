@@ -223,11 +223,11 @@ export const AuthModal: React.FC = () => {
   const modalContent = (
     <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-in fade-in duration-150 [app-region:no-drag]">
       <div
-        className="w-full max-w-sm max-h-[90vh] bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark overflow-hidden flex flex-col text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150 [app-region:no-drag]"
+        className="w-full max-w-sm max-h-[90vh] bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl overflow-hidden flex flex-col text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150 [app-region:no-drag]"
         role="dialog"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/80 dark:bg-[#131B24]/80 shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 shrink-0">
           <div className="flex items-center space-x-2">
             <TexoLogo size={18} />
             <h3 className="text-sm font-semibold">
@@ -239,7 +239,7 @@ export const AuthModal: React.FC = () => {
               setSignOutWarning(null);
               closeAuthModal();
             }}
-            className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 p-1 rounded-full transition-colors"
+            className="text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark p-1 rounded-full transition-colors"
           >
             <X size={16} />
           </button>
@@ -267,13 +267,13 @@ export const AuthModal: React.FC = () => {
                     ? 'Sync Needs Attention'
                     : 'Cloud Sync is Active'}
                 </h4>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate max-w-xs mx-auto">
-                  Signed in as <span className="font-medium text-neutral-800 dark:text-neutral-200">{user.email}</span>
+                <p className="text-xs text-kyoto-muted dark:text-kyoto-mutedDark truncate max-w-xs mx-auto">
+                  Signed in as <span className="font-medium text-kyoto-ink dark:text-kyoto-inkDark">{user.email}</span>
                 </p>
 
                 {/* Sync Now Action Card */}
                 <div className="pt-2">
-                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-800/60 border border-neutral-200/80 dark:border-neutral-700/60">
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-[16px] bg-kyoto-page dark:bg-kyoto-pageDark">
                     <div className="flex items-center space-x-2 text-left">
                       <Cloud
                         size={16}
@@ -286,7 +286,7 @@ export const AuthModal: React.FC = () => {
                         }`}
                       />
                       <div className="text-xs">
-                        <p className="font-semibold text-neutral-800 dark:text-neutral-200">
+                        <p className="font-semibold text-kyoto-ink dark:text-kyoto-inkDark">
                           {syncStatus === 'syncing'
                             ? 'Syncing notes & checklists...'
                             : syncStatus === 'error'
@@ -297,7 +297,7 @@ export const AuthModal: React.FC = () => {
                               : 'Sync issue encountered'
                             : 'All changes synced'}
                         </p>
-                        <p className={cloudLimit ? 'mt-1 text-xs leading-snug text-neutral-600 dark:text-neutral-300' : 'text-[10px] text-neutral-500 dark:text-neutral-400'}>
+                        <p className={cloudLimit ? 'mt-1 text-xs leading-snug text-kyoto-muted dark:text-kyoto-mutedDark' : 'text-[10px] text-kyoto-muted dark:text-kyoto-mutedDark'}>
                           {cloudLimit?.kind === 'full'
                             ? 'Notes that don\'t fit stay on this device only. Delete some pictures, or notes with pictures (also from Recently Deleted), then sync again.'
                             : cloudLimit
@@ -316,7 +316,7 @@ export const AuthModal: React.FC = () => {
                         await syncWithCloud(true, true);
                         setIsManualSyncing(false);
                       }}
-                      className="shrink-0 flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold rounded-lg bg-apple-yellow text-white hover:bg-apple-yellowHover active:scale-95 transition-all disabled:opacity-50"
+                      className="shrink-0 flex items-center space-x-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-apple-yellow text-white hover:bg-apple-yellowHover active:scale-95 transition-all disabled:opacity-50"
                     >
                       <RefreshCw size={12} className={isManualSyncing || syncStatus === 'syncing' ? 'animate-spin' : ''} />
                       <span>Sync</span>
@@ -350,12 +350,12 @@ export const AuthModal: React.FC = () => {
                           placeholder={needsEarlier ? 'Recovery key or earlier password' : 'Password'}
                           value={unlockPassword}
                           onChange={(e) => setUnlockPassword(e.target.value)}
-                          className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
+                          className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-[#121922] border border-[#DFD3C0] dark:border-[#2C4054] outline-none focus:border-apple-yellow"
                         />
                         <button
                           type="submit"
                           disabled={isLoading}
-                          className="w-full py-1.5 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors"
+                          className="w-full py-1.5 bg-apple-yellow text-white rounded-full text-xs font-semibold hover:bg-apple-yellowHover transition-colors"
                         >
                           {isLoading ? 'Unlocking...' : 'Unlock Notes'}
                         </button>
@@ -418,18 +418,18 @@ export const AuthModal: React.FC = () => {
                       placeholder="Earlier password or recovery key"
                       value={unlockPassword}
                       onChange={(e) => setUnlockPassword(e.target.value)}
-                      className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
+                      className="w-full text-xs px-3 py-1.5 rounded-lg bg-white dark:bg-[#121922] border border-[#DFD3C0] dark:border-[#2C4054] outline-none focus:border-apple-yellow"
                     />
                     <button
                       type="submit"
                       disabled={isLoading}
-                      className="w-full py-1.5 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50"
+                      className="w-full py-1.5 bg-apple-yellow text-white rounded-full text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50"
                     >
                       {isLoading ? 'Opening...' : 'Open notes'}
                     </button>
                   </form>
                 )}
-                <p className="text-[11px] text-neutral-400 pt-1 leading-relaxed">
+                <p className="text-[11px] text-kyoto-muted dark:text-kyoto-mutedDark pt-1 leading-relaxed">
                   Your notes and checklists are encrypted end-to-end. Nobody — not even the database admin — can read them.
                 </p>
               </div>
@@ -448,7 +448,7 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              <p className="text-[11px] text-neutral-400">
+              <p className="text-[11px] text-kyoto-muted dark:text-kyoto-mutedDark">
                 {isKeyUnlocked && !hasRecoveryKey
                   ? 'Create a recovery key in Settings, so you never lose your notes if you forget your password.'
                   : 'Password, recovery key and account deletion are in Settings.'}
@@ -471,7 +471,7 @@ export const AuthModal: React.FC = () => {
                       type="button"
                       disabled={isLoading}
                       onClick={() => setSignOutWarning(null)}
-                      className="flex-1 py-2 rounded-lg bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold transition-colors disabled:opacity-50"
+                      className="flex-1 py-2 rounded-full bg-apple-yellow hover:bg-apple-yellowHover text-white text-xs font-semibold transition-colors disabled:opacity-50"
                     >
                       Stay signed in
                     </button>
@@ -490,11 +490,11 @@ export const AuthModal: React.FC = () => {
                   <button
                     onClick={handleSignOut}
                     disabled={isLoading}
-                    className="w-full py-2 px-4 rounded-xl border border-neutral-300 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-semibold transition-colors disabled:opacity-50"
+                    className="w-full py-2 px-4 rounded-full border border-[#DFD3C0] dark:border-[#2C4054] hover:bg-kyoto-page dark:hover:bg-kyoto-lineDark text-xs font-semibold transition-colors disabled:opacity-50"
                   >
                     {isLoading ? 'Syncing and signing out...' : 'Sign Out'}
                   </button>
-                  <p className="text-[11px] text-neutral-400">
+                  <p className="text-[11px] text-kyoto-muted dark:text-kyoto-mutedDark">
                     Your notes are removed from this device and come back when you sign in again.
                   </p>
                 </div>
@@ -507,10 +507,10 @@ export const AuthModal: React.FC = () => {
                 <div className="flex justify-center mb-1">
                   <TexoLogo size={36} />
                 </div>
-                <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+                <h4 className="text-sm font-semibold text-kyoto-ink dark:text-kyoto-inkDark">
                   {mode === 'forgot' ? 'Reset your password' : mode === 'signin' ? 'Sign in to texō' : 'Create Free Sync Account'}
                 </h4>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                <p className="text-xs text-kyoto-muted dark:text-kyoto-mutedDark">
                   {mode === 'forgot'
                     ? "We'll email you a link to choose a new one."
                     : 'Instant real-time sync between your Mac, Android, and Web devices.'}
@@ -518,7 +518,7 @@ export const AuthModal: React.FC = () => {
               </div>
 
               {/* Mode Tabs */}
-              <div className={`${mode === 'forgot' ? 'hidden' : 'flex'} bg-neutral-100 dark:bg-neutral-800 p-0.5 rounded-lg text-xs`}>
+              <div className={`${mode === 'forgot' ? 'hidden' : 'flex'} bg-kyoto-page dark:bg-kyoto-pageDark p-1 rounded-full text-xs`}>
                 <button
                   type="button"
                   onClick={() => {
@@ -526,10 +526,10 @@ export const AuthModal: React.FC = () => {
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
+                  className={`flex-1 py-1.5 rounded-full font-medium transition-all ${
                     mode === 'signin'
-                      ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-sm'
-                      : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                      ? 'bg-kyoto-card dark:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark'
+                      : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark'
                   }`}
                 >
                   Sign In
@@ -541,10 +541,10 @@ export const AuthModal: React.FC = () => {
                     setErrorMsg(null);
                     setSuccessMsg(null);
                   }}
-                  className={`flex-1 py-1.5 rounded-md font-medium transition-all ${
+                  className={`flex-1 py-1.5 rounded-full font-medium transition-all ${
                     mode === 'signup'
-                      ? 'bg-white dark:bg-neutral-700 text-neutral-900 dark:text-neutral-100 shadow-sm'
-                      : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-200'
+                      ? 'bg-kyoto-card dark:bg-kyoto-lineDark text-kyoto-ink dark:text-kyoto-inkDark'
+                      : 'text-kyoto-muted dark:text-kyoto-mutedDark hover:text-kyoto-ink dark:hover:text-kyoto-inkDark'
                   }`}
                 >
                   Create Account
@@ -553,14 +553,14 @@ export const AuthModal: React.FC = () => {
 
               {/* Success / Error alerts */}
               {errorMsg && (
-                <div className="flex items-start space-x-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-lg text-xs text-red-600 dark:text-red-400">
+                <div className="flex items-start space-x-2 p-2.5 bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 rounded-full text-xs text-red-600 dark:text-red-400">
                   <AlertCircle size={15} className="shrink-0 mt-0.5" />
                   <span>{errorMsg}</span>
                 </div>
               )}
 
               {successMsg && (
-                <div className="flex items-start space-x-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-lg text-xs text-emerald-700 dark:text-emerald-400">
+                <div className="flex items-start space-x-2 p-2.5 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-full text-xs text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
                   <span>{successMsg}</span>
                 </div>
@@ -569,13 +569,13 @@ export const AuthModal: React.FC = () => {
               {/* Form */}
               <form onSubmit={mode === 'forgot' ? handleForgot : handleSubmit} className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                  <label className="text-[11px] font-semibold text-kyoto-ink dark:text-kyoto-inkDark">
                     Email
                   </label>
                   <div className="relative">
                     <Mail
                       size={15}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-kyoto-muted dark:text-kyoto-mutedDark"
                     />
                     <input
                       type="email"
@@ -583,20 +583,20 @@ export const AuthModal: React.FC = () => {
                       placeholder="you@example.com"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="w-full text-xs pl-9 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
+                      className="w-full text-xs pl-9 pr-3 py-2 rounded-lg bg-white dark:bg-[#121922] border border-[#DFD3C0] dark:border-[#2C4054] outline-none focus:border-apple-yellow"
                     />
                   </div>
                 </div>
 
                 {mode !== 'forgot' && (
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                  <label className="text-[11px] font-semibold text-kyoto-ink dark:text-kyoto-inkDark">
                     Password
                   </label>
                   <div className="relative">
                     <Lock
                       size={15}
-                      className="absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400"
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-kyoto-muted dark:text-kyoto-mutedDark"
                     />
                     <input
                       type="password"
@@ -604,7 +604,7 @@ export const AuthModal: React.FC = () => {
                       placeholder="••••••••"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full text-xs pl-9 pr-3 py-2 rounded-lg bg-neutral-50 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700 outline-none focus:border-apple-yellow"
+                      className="w-full text-xs pl-9 pr-3 py-2 rounded-lg bg-white dark:bg-[#121922] border border-[#DFD3C0] dark:border-[#2C4054] outline-none focus:border-apple-yellow"
                     />
                   </div>
                 </div>
@@ -613,7 +613,7 @@ export const AuthModal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full py-2.5 rounded-xl bg-apple-yellow hover:bg-apple-yellowHover active:scale-98 text-white font-semibold text-xs shadow-md transition-all flex items-center justify-center space-x-1.5 disabled:opacity-60 mt-1"
+                  className="w-full py-2.5 rounded-full bg-apple-yellow hover:bg-apple-yellowHover active:scale-98 text-white font-semibold text-xs shadow-md transition-all flex items-center justify-center space-x-1.5 disabled:opacity-60 mt-1"
                 >
                   {isLoading ? (
                     <Loader2 size={16} className="animate-spin" />
@@ -636,7 +636,7 @@ export const AuthModal: React.FC = () => {
                 )}
               </form>
 
-              <p className="text-[10px] text-center text-neutral-400 leading-relaxed">
+              <p className="text-[10px] text-center text-kyoto-muted dark:text-kyoto-mutedDark leading-relaxed">
                 🛡️ <strong>Zero-Knowledge:</strong> Notes are encrypted with AES-256 on your device before syncing. Even the database admin cannot read your notes.
               </p>
             </>

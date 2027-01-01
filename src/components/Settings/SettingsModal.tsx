@@ -13,7 +13,6 @@ import {
   LogIn,
   Moon,
   RefreshCw,
-  Settings,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -47,7 +46,7 @@ interface SettingsModalProps {
 }
 
 const SectionTitle: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <h4 className="px-1 text-[11px] phone:text-sm font-semibold text-[#5A6E82] dark:text-[#8AA0B4] phone:text-kyoto-ink dark:phone:text-kyoto-inkDark">{children}</h4>
+  <h4 className="px-1 text-xs phone:text-sm font-semibold text-kyoto-ink dark:text-kyoto-inkDark">{children}</h4>
 );
 
 const Switch: React.FC<{ isOn: boolean }> = ({ isOn }) => (
@@ -57,7 +56,7 @@ const Switch: React.FC<{ isOn: boolean }> = ({ isOn }) => (
 );
 
 const windowCardClass =
-  'rounded-xl border border-[#DFD3C0] dark:border-[#263747] bg-[#EFE7D8]/60 dark:bg-[#1C2733]/70 overflow-hidden divide-y divide-[#DFD3C0]/70 dark:divide-[#263747]';
+  'rounded-[18px] bg-kyoto-card dark:bg-kyoto-cardDark overflow-hidden divide-y divide-kyoto-line dark:divide-kyoto-lineDark';
 const rowClass =
   'w-full px-3.5 py-3 flex items-center justify-between gap-3 text-xs font-semibold text-left hover:bg-[#E5DCCB]/70 dark:hover:bg-[#223344] transition-colors';
 const inputClass =
@@ -384,7 +383,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 if (hasUpdate) onOpenUpdate();
                 else onCheckUpdates();
               }}
-              className="shrink-0 h-9 flex items-center gap-1.5 px-4 rounded-lg bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
+              className="shrink-0 h-9 flex items-center gap-1.5 px-4 rounded-full bg-[#213A50] dark:bg-[#345A7D] text-white text-sm font-semibold active:scale-95 transition-transform disabled:opacity-50"
             >
               {!hasUpdate && <RefreshCw size={14} className={isCheckingUpdates ? 'animate-spin' : ''} />}
               {hasUpdate ? 'Update' : 'Check'}
@@ -518,7 +517,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="submit"
                     disabled={isBusy}
-                    className="w-full py-2 bg-apple-yellow text-white rounded-lg text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center"
+                    className="w-full py-2 bg-apple-yellow text-white rounded-full text-xs font-semibold hover:bg-apple-yellowHover transition-colors disabled:opacity-50 flex items-center justify-center"
                   >
                     {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Update password'}
                   </button>
@@ -575,7 +574,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="submit"
                     disabled={isBusy}
-                    className="flex-1 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
+                    className="flex-1 py-2 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-semibold transition-colors flex items-center justify-center disabled:opacity-50"
                   >
                     {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Yes, delete account'}
                   </button>
@@ -617,16 +616,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }}
     >
       <div
-        className="w-full max-w-sm max-h-[90vh] bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-apple-border dark:border-apple-borderDark overflow-hidden flex flex-col text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
+        className="w-full max-w-sm max-h-[90vh] bg-kyoto-page dark:bg-kyoto-pageDark rounded-[26px] shadow-2xl overflow-hidden flex flex-col text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-apple-border dark:border-apple-borderDark bg-[#EFE7D8]/80 dark:bg-[#131B24]/80 shrink-0">
-          <div className="flex items-center space-x-2">
-            <Settings size={16} className="text-[#213A50] dark:text-[#7EAAD0]" />
-            <h3 className="text-sm font-semibold">Settings</h3>
-          </div>
+        <div className="flex items-center justify-between px-5 py-3.5 shrink-0">
+          <h3 className="text-xl tracking-[-0.01em]">Settings</h3>
           <button
             type="button"
             onClick={onClose}
@@ -637,7 +633,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-5 overflow-y-auto">{sections}</div>
+        <div className="px-4 pb-4 pt-1 space-y-5 overflow-y-auto">{sections}</div>
       </div>
     </div>
   );

@@ -158,7 +158,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="update-title"
-        className="relative w-full max-w-sm max-h-[85vh] flex flex-col rounded-2xl shadow-2xl border border-[#DFD3C0] dark:border-[#2D435A] bg-[#FAF6EF] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
+        className="relative w-full max-w-sm max-h-[85vh] flex flex-col rounded-[26px] shadow-2xl bg-kyoto-card dark:bg-kyoto-cardDark text-[#1C2B36] dark:text-[#E8EEF3] animate-in zoom-in-95 duration-150"
       >
         <button
           type="button"

@@ -47,8 +47,8 @@ export const Whiteboard: React.FC<{ note: Note; isSharedPreview: boolean }> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 h-full flex flex-col phone:rounded-t-[30px] phone:overflow-hidden bg-[#FAF6EF] dark:bg-[#16202A] phone:bg-kyoto-card dark:phone:bg-kyoto-cardDark text-[#1C2B36] dark:text-[#E8EEF3]">
-      <div className="h-11 phone:h-[52px] px-4 phone:px-5 flex items-center gap-3 shrink-0 border-b border-apple-border dark:border-apple-borderDark">
+    <div className="flex-1 min-w-0 h-full flex flex-col md:rounded-[26px] phone:rounded-t-[30px] overflow-hidden bg-kyoto-card dark:bg-kyoto-cardDark text-[#1C2B36] dark:text-[#E8EEF3]">
+      <div className="h-[52px] px-5 flex items-center gap-3 shrink-0 border-b border-kyoto-line dark:border-kyoto-lineDark">
         <input
           type="text"
           aria-label="Whiteboard name"
@@ -60,13 +60,13 @@ export const Whiteboard: React.FC<{ note: Note; isSharedPreview: boolean }> = ({
             if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
             e.stopPropagation();
           }}
-          className="flex-1 min-w-0 h-9 bg-transparent text-base md:text-sm font-semibold outline-none truncate"
+          className="flex-1 min-w-0 h-9 bg-transparent text-base font-semibold outline-none truncate"
         />
         {isSharedPreview && (
           <button
             type="button"
             onClick={saveSharedPreviewToNotes}
-            className="shrink-0 h-8 px-3 rounded-lg bg-apple-yellow text-white text-xs font-semibold flex items-center gap-1.5"
+            className="shrink-0 h-8 px-3.5 rounded-full bg-apple-yellow text-white text-xs font-semibold flex items-center gap-1.5"
           >
             <BookmarkPlus size={14} />
             Save a copy

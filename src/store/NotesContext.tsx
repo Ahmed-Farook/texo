@@ -827,7 +827,7 @@ export const NotesProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     localStorage.setItem('apple_notes_theme', theme);
 
     // The same color as the top of the page
-    const barColor = isDesktop ? (theme === 'dark' ? '#151E28' : '#F2ECE0') : theme === 'dark' ? '#101720' : '#EFE7D8';
+    const barColor = theme === 'dark' ? '#101720' : '#EFE7D8';
 
     // Update mobile browser top chrome color
     const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');

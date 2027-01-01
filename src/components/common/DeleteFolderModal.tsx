@@ -48,7 +48,7 @@ export const DeleteFolderModal: React.FC<DeleteFolderModalProps> = ({
       <div className="absolute inset-0" onClick={onClose} />
 
       {/* Dialog Card */}
-      <div className="relative w-full max-w-sm bg-[#FAF6EF] dark:bg-[#16202A] rounded-2xl shadow-2xl border border-[#DFD3C0] dark:border-[#263747] p-5 space-y-4 animate-in zoom-in-95 duration-150 z-10 text-[#1C2B36] dark:text-[#E8EEF3]">
+      <div className="relative w-full max-w-sm bg-kyoto-card dark:bg-kyoto-cardDark rounded-[26px] shadow-2xl p-5 space-y-4 animate-in zoom-in-95 duration-150 z-10 text-[#1C2B36] dark:text-[#E8EEF3]">
         <div className="flex items-start space-x-3.5">
           <div className="w-10 h-10 rounded-full bg-red-500/10 dark:bg-red-950/40 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0">
             <Trash2 size={20} strokeWidth={2.2} />
@@ -83,7 +83,7 @@ export const DeleteFolderModal: React.FC<DeleteFolderModalProps> = ({
               triggerHaptic();
               onConfirm();
             }}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-red-600 hover:bg-red-700 active:scale-98 shadow-xs transition-all"
+            className="px-3.5 py-2 rounded-full text-xs font-semibold text-white bg-red-600 hover:bg-red-700 active:scale-98 shadow-xs transition-all"
           >
             {isBulk ? `Delete Folders` : `Delete Folder`}
           </button>

@@ -32,7 +32,7 @@ const Sheet: React.FC<{ filename: string; onChoose: (choice: Choice) => void }> 
         aria-label="Export"
         onClick={(e) => e.stopPropagation()}
         style={{ paddingBottom: 'calc(env(safe-area-inset-bottom, 0px) + 12px)' }}
-        className="w-full sm:max-w-sm p-3 rounded-t-3xl sm:rounded-3xl bg-[#FAF6EF] dark:bg-[#16202A] text-[#1C2B36] dark:text-[#E8EEF3] shadow-2xl"
+        className="w-full sm:max-w-sm p-3 rounded-t-3xl sm:rounded-3xl bg-kyoto-card dark:bg-kyoto-cardDark text-[#1C2B36] dark:text-[#E8EEF3] shadow-2xl"
       >
         <p className="px-4 pt-2 pb-2 text-sm font-medium break-all text-[#4A5D6E] dark:text-[#A9BCCD]">{filename}</p>
         {option('save', <Download size={22} />, 'Save to this phone', 'Choose the folder')}

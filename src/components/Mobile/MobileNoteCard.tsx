@@ -22,7 +22,7 @@ const shortPreview = (text: string): string => {
   return `${short.replace(/[\s.,;:!?…-]+$/, '')}…`;
 };
 
-const usePreview = (note: Note): string => {
+export const usePreview = (note: Note): string => {
   const { unlockedNoteIds } = useNotes();
   if (note.isLocked) return unlockedNoteIds.has(note.id) ? 'Unlocked' : 'Locked';
   if (noteKind(note) === 'checklist') {
@@ -35,7 +35,7 @@ const usePreview = (note: Note): string => {
 export const cardClass = 'rounded-[22px] overflow-hidden bg-kyoto-card dark:bg-kyoto-cardDark';
 const mutedClass = 'text-kyoto-muted dark:text-kyoto-mutedDark';
 
-const SelectMark: React.FC<{ isChecked: boolean }> = ({ isChecked }) => (
+export const SelectMark: React.FC<{ isChecked: boolean }> = ({ isChecked }) => (
   <span
     className={`w-6 h-6 shrink-0 rounded-full border-2 flex items-center justify-center ${
       isChecked
@@ -48,11 +48,16 @@ const SelectMark: React.FC<{ isChecked: boolean }> = ({ isChecked }) => (
 );
 
 /** How much of a checklist is done, as a ring */
-const ProgressRing: React.FC<{ done: number; total: number }> = ({ done, total }) => {
+export const ProgressRing: React.FC<{ done: number; total: number; size?: number; isOnDark?: boolean }> = ({
+  done,
+  total,
+  size = 40,
+  isOnDark,
+}) => {
   const length = 2 * Math.PI * 15;
   return (
-    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" strokeWidth="4" aria-hidden="true" className="shrink-0">
-      <circle cx="20" cy="20" r="15" className="stroke-kyoto-line dark:stroke-kyoto-lineDark" />
+    <svg width={size} height={size} viewBox="0 0 40 40" fill="none" strokeWidth="4" aria-hidden="true" className="shrink-0">
+      <circle cx="20" cy="20" r="15" className={isOnDark ? 'stroke-white/25' : 'stroke-kyoto-line dark:stroke-kyoto-lineDark'} />
       {done > 0 && (
         <circle
           cx="20"
@@ -61,7 +66,7 @@ const ProgressRing: React.FC<{ done: number; total: number }> = ({ done, total }
           strokeLinecap="round"
           strokeDasharray={`${(length * done) / total} ${length}`}
           transform="rotate(-90 20 20)"
-          className="stroke-apple-yellow dark:stroke-[#A8CEF0]"
+          className={isOnDark ? 'stroke-white' : 'stroke-apple-yellow dark:stroke-[#A8CEF0]'}
         />
       )}
     </svg>
